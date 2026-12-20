@@ -1,33 +1,43 @@
-generator client { provider = "prisma-client-js" }
-datasource db { provider = "sqlite" url = env("DATABASE_URL") }
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
 model SocialAccount {
- id String @id @default(cuid())
- provider String
- providerUserId String
- username String?
- displayName String?
- encryptedAccessToken String
- encryptedRefreshToken String?
- tokenExpiresAt DateTime?
- scopes String
- createdAt DateTime @default(now())
- updatedAt DateTime @updatedAt
- @@unique([provider, providerUserId])
+  id                    String   @id @default(cuid())
+  provider              String
+  providerUserId        String
+  username              String?
+  displayName           String?
+  encryptedAccessToken  String
+  encryptedRefreshToken String?
+  tokenExpiresAt        DateTime?
+  scopes                String
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([provider, providerUserId])
 }
+
 model OAuthState {
- id String @id @default(cuid())
- stateHash String @unique
- provider Provider
- verifier String?
- expiresAt DateTime
- createdAt DateTime @default(now())
+  id        String   @id @default(cuid())
+  stateHash String   @unique
+  provider  String
+  verifier  String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 }
+
 model AuditEvent {
- id String @id @default(cuid())
- action String
- provider Provider?
- accountId String?
- outcome String
- detail String?
- createdAt DateTime @default(now())
+  id        String   @id @default(cuid())
+  action    String
+  provider  String?
+  accountId String?
+  outcome   String
+  detail    String?
+  createdAt DateTime @default(now())
 }

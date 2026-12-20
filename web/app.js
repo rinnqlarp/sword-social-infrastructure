@@ -4,3 +4,22 @@ async function refresh(){try{const [ar,sr]=await Promise.all([fetch('/api/accoun
 document.querySelectorAll('.connect').forEach(b=>b.addEventListener('click',async()=>{try{const r=await fetch('/api/integrations/status');if(!r.ok)throw new Error();const d=await r.json();if(!d.providers[b.dataset.provider]?.configured){notify('Add the provider Client ID / Key and Secret to your local .env file, restart S.W.O.R.D., then connect. See the setup guide.');return}location.href='/oauth/'+b.dataset.provider+'/start'}catch{notify('S.W.O.R.D. is not running locally. Start it on your computer first.')}}));
 document.querySelectorAll('.nav-link').forEach(a=>a.addEventListener('click',()=>{document.querySelectorAll('.nav-link').forEach(x=>x.classList.remove('active'));a.classList.add('active')}));
 refresh();const params=new URLSearchParams(location.search);if(params.has('connected')){notify(names[params.get('connected')]+' connected and saved locally.');history.replaceState({},'',location.pathname);refresh()}
+
+async function refreshIntake(){
+ const discord=document.getElementById('discord-state'),drive=document.getElementById('drive-state'),summary=document.getElementById('queue-summary');
+ try{
+  const [statusRes,jobsRes]=await Promise.all([fetch('/api/integrations/status'),fetch('/api/jobs')]);
+  if(!statusRes.ok||!jobsRes.ok)throw new Error();
+  const status=await statusRes.json(),jobs=(await jobsRes.json()).jobs||[];
+  discord.textContent=status.sources?.discord?.configured?'BOT CONFIGURED':'ADD BOT TOKEN + CHANNEL';
+  discord.style.color=status.sources?.discord?.configured?'var(--green)':'#e6c986';
+  drive.textContent=status.sources?.googleDrive?.configured?'CONNECTED':'OPTIONAL · NOT CONNECTED';
+  drive.style.color=status.sources?.googleDrive?.configured?'var(--green)':'var(--muted)';
+  const queued=jobs.filter(j=>j.status==='queued').length;
+  summary.textContent=jobs.length?jobs.length+' file(s) received · '+queued+' awaiting publishing':'No files received yet. Upload a video in the configured Discord channel.';
+ }catch{
+  if(discord)discord.textContent='CLOUD SERVICE OFFLINE';
+  if(summary)summary.textContent='Connect the deployed S.W.O.R.D. backend to view incoming files.';
+ }
+}
+refreshIntake();setInterval(refreshIntake,15000);

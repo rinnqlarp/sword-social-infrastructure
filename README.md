@@ -1,55 +1,45 @@
 # S.W.O.R.D. — Social Web Operations & Routing Division
 
-Independent social distribution backend for Instagram (Meta), TikTok and YouTube.
+A locally run social operations console with official OAuth integrations for Instagram (Meta), TikTok and YouTube.
 
-## Status
-This is a secure integration scaffold, not a connected production service. No provider credentials are included. Provider-issued client IDs/secrets and OAuth approval are required before account connections or publishing can work.
+## Local requirements
+- Node.js 22+
+- npm
+- A developer app/client for each provider you want to connect (provider-issued client ID/key and secret)
 
-## Stack
-- Node.js 22 + TypeScript + Fastify
-- PostgreSQL + Prisma
-- AES-256-GCM token encryption
-- OAuth state/PKCE support
-- Provider adapters kept separate
+## Start locally
+1. Copy `.env.example` to `.env`.
+2. Generate secrets in a terminal: `openssl rand -hex 32` for `TOKEN_ENCRYPTION_KEY`, `OAUTH_STATE_SECRET` and `SWORD_ADMIN_API_KEY` (use a different value for each).
+3. Add provider credentials to `.env`. Leave integrations blank until you have registered developer apps.
+4. Run `npm install`.
+5. Run `npm run db:generate` then `npm run db:migrate`.
+6. Run `npm run dev`.
+7. Open `http://127.0.0.1:8080`.
 
-## Local setup
-1. Copy .env.example to .env.
-2. Generate secrets: openssl rand -hex 32 for TOKEN_ENCRYPTION_KEY and OAUTH_STATE_SECRET; generate SWORD_ADMIN_API_KEY separately.
-3. Create a PostgreSQL database and set DATABASE_URL.
-4. npm install
-5. npm run db:generate
-6. npm run db:migrate
-7. npm run dev
+The app binds only to loopback (127.0.0.1), uses a local SQLite database, and stores provider tokens encrypted with AES-256-GCM. OAuth state is random, hashed at rest, one-time and expires after 10 minutes. TikTok uses PKCE for its desktop redirect flow. Token values are never returned to the dashboard.
 
-Never commit .env, OAuth client secrets, access tokens or refresh tokens.
+## Callback URLs to register
+- Instagram / Meta: `http://localhost:8080/oauth/meta/callback`
+- TikTok Desktop Login Kit: `http://localhost:8080/oauth/tiktok/callback` (TikTok desktop redirect must be registered as a localhost/loopback URI with port and PKCE enabled).
+- Google / YouTube: `http://localhost:8080/oauth/youtube/callback`
 
-## OAuth callback URLs
-- Meta: https://YOUR_HOST/oauth/meta/callback
-- TikTok: https://YOUR_HOST/oauth/tiktok/callback
-- YouTube: https://YOUR_HOST/oauth/youtube/callback
+Provider consoles may impose app-mode, test-user, business-account, review or redirect-URI restrictions. Only request scopes enabled for your app. TikTok publishing scopes require approval; YouTube upload requires an approved Google OAuth client; Instagram requires an eligible professional account and the appropriate Instagram API product/permissions.
 
-## Provider setup
-### Meta / Instagram
-Create a Meta developer app and add Instagram API with Instagram Login. Professional account eligibility and Meta review/advanced access may apply. Confirm permissions in the current Meta dashboard before requesting review.
+## OAuth setup
+- Meta: create a Meta developer app, add Instagram API with Instagram Login, configure the redirect URI and required permissions. Meta issues the client ID and secret.
+- TikTok: create a TikTok developer app, add Login Kit and register the desktop redirect URI. TikTok issues the client key and secret. Request only approved scopes; unaudited Direct Post restrictions apply.
+- YouTube: create a Google Cloud project, enable YouTube Data API v3, configure OAuth consent and a Web application OAuth client with the localhost redirect URI. Google issues the client ID and secret.
 
-### TikTok
-Create a TikTok developer app, add Login Kit and Content Posting API, configure redirect URI, and request scopes such as user.info.basic, video.list, video.publish and/or video.upload. Direct Post is subject to TikTok audit; unaudited direct posts are private-only.
+## Security boundaries
+- Never put provider secrets or tokens in Git, browser JavaScript, screenshots or chat.
+- Keep `.env` private; it is ignored by Git.
+- Localhost OAuth only. No public hosting is configured.
+- Account listing returns metadata only, never tokens.
+- Disconnect/revoke, refresh-token rotation and publishing endpoints are not yet implemented; publishing is intentionally disabled until platform-specific workflows and tests exist.
 
-### YouTube
-Create a Google Cloud project, enable YouTube Data API v3, configure OAuth consent and a Web OAuth client. Request youtube.upload for uploads.
-
-## API
-- GET /health
-- GET /oauth/:provider/start
-- GET /oauth/:provider/callback
-- GET /accounts — requires admin bearer key
-- POST /publish/:provider — deliberately returns 501 until provider-specific publishing workflows are implemented and tested.
-
-## Safety
-Tokens are encrypted at rest. OAuth state is one-time and expires after 10 minutes. No endpoint exposes token values. Do not deploy publicly until HTTPS, persistent database, backups, rate limits, monitoring and secret management are configured.
-
-## Official documentation
-- https://developers.facebook.com/docs/instagram-platform/
-- https://developers.tiktok.com/doc/content-posting-api-get-started
-- https://developers.google.com/youtube/v3/guides/uploading_a_video
-- https://developers.google.com/identity/protocols/oauth2/web-server
+## Official docs
+- Meta Instagram API: https://developers.facebook.com/docs/instagram-platform/
+- TikTok Login Kit desktop: https://developers.tiktok.com/docs/en/login-kit-desktop
+- TikTok token exchange: https://developers.tiktok.com/docs/en/oauth-get-a-user-access-token
+- Google OAuth web server: https://developers.google.com/identity/protocols/oauth2/web-server
+- YouTube Data API auth: https://developers.google.com/youtube/data/guides/authentication

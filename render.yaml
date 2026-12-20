@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: sword-social-infrastructure
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: sword-persistent-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        value: file:/var/data/sword.db
+      - key: STORAGE_DIR
+        value: /var/data/uploads
+      - key: APP_BASE_URL
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: OAUTH_STATE_SECRET
+        sync: false
+      - key: SWORD_ADMIN_API_KEY
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false
+      - key: DISCORD_INGEST_CHANNEL_ID
+        sync: false

@@ -1,44 +1,38 @@
 # S.W.O.R.D. — Social Web Operations & Routing Division
 
-S.W.O.R.D. is designed to run on **your own computer**. No rented/cloud server or subscription is needed. It does require a small local Node.js backend while in use: this receives OAuth callbacks and securely stores provider tokens. It binds only to `127.0.0.1` and is not publicly accessible.
+S.W.O.R.D. is moving to a cloud-hosted, always-on publishing pipeline. Discord is the first media intake source; Google Drive is reserved as an optional second source.
 
-## Simplest Windows setup
+## Current implementation status
 
-1. Install Node.js 22 LTS from https://nodejs.org/ (one-time).
-2. Download this repository as a ZIP and extract it.
-3. Run `setup.ps1` from PowerShell: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
-4. Open http://127.0.0.1:8080 and keep the terminal window open.
+- Discord bot intake: implemented behind environment configuration. It watches one configured channel, accepts MP4/MOV/M4V/WEBM attachments, downloads them to persistent storage, and creates an idempotent publishing-queue record.
+- Publishing queue API: implemented at `GET /api/jobs`.
+- Google Drive: configuration slots reserved; the Drive watcher and OAuth connection are not implemented yet.
+- Social OAuth: existing account authorisation and encrypted token storage remain in place, but production callback URLs and token refresh need to be configured/verified.
+- Social publishing: **not implemented yet**. The existing publish endpoint remains disabled until platform-specific upload flows and permissions are verified. A queued file is not a published post.
 
-The script creates a private `.env`, generates encryption keys, installs dependencies and creates the local SQLite database. Your .env and database are not committed to Git.
+## Discord setup
 
-## Connect each social account once
+1. Create a Discord application and bot in the Discord Developer Portal.
+2. Enable the Message Content Intent for the bot.
+3. Invite it to your server with View Channels, Read Message History and Send Messages permissions.
+4. Set `DISCORD_BOT_TOKEN` and `DISCORD_INGEST_CHANNEL_ID` in the cloud service environment.
+5. Upload a video attachment in that channel. The bot replies when it has safely added the file to the queue.
 
-A normal personal login is not enough to authorise a third-party app. Each platform requires a developer app/client first. Create each app once, register the exact local callback below, then paste its client ID/key and secret into the matching fields in `.env`. Restart S.W.O.R.D. and tap **Login & connect**. You sign in on the provider's own website and approve access. Tokens are saved encrypted on your computer.
+The bot only processes messages in the configured channel. It ignores bot messages and rejects non-video attachments and files above `MAX_UPLOAD_BYTES`.
 
-| Platform | Developer console | Callback URL |
-|---|---|---|
-| Instagram / Meta | https://developers.facebook.com/apps/ | `http://localhost:8080/oauth/meta/callback` |
-| TikTok | https://developers.tiktok.com/ | `http://localhost:8080/oauth/tiktok/callback` |
-| YouTube / Google | https://console.cloud.google.com/apis/credentials | `http://localhost:8080/oauth/youtube/callback` |
+## Cloud deployment
 
-Credentials in `.env`:
-- Meta: `META_CLIENT_ID`, `META_CLIENT_SECRET`, `META_GRAPH_VERSION`
-- TikTok: `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`
-- Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+A Render Blueprint is included in `render.yaml`. It provisions a persistent disk for the SQLite database and uploaded media. Create the service from this repository, then set the secret environment variables in the Render dashboard. Render's paid persistent-disk hosting is not free; pricing depends on the selected plan and disk. Keep all secrets in the host's environment settings, never in Git.
 
-Keep generated security values unchanged. Never commit or share secrets. Platform approval, scopes, account eligibility and test-user restrictions are controlled by the providers. Instagram requires an eligible professional account; TikTok publishing scopes require approval; Google OAuth consent settings can restrict test accounts.
+Set `APP_BASE_URL` to the deployed HTTPS service URL. Register the matching OAuth callback URLs in each provider developer console:
+- `https://YOUR-SWORD-DOMAIN/oauth/meta/callback`
+- `https://YOUR-SWORD-DOMAIN/oauth/tiktok/callback`
+- `https://YOUR-SWORD-DOMAIN/oauth/youtube/callback`
 
-## What the local backend does
+## Google Drive (optional next intake)
 
-- Receives OAuth redirects and callbacks on this computer.
-- Stores access/refresh tokens encrypted in local SQLite.
-- Uses short-lived one-time OAuth state.
-- Displays connected account metadata without exposing tokens.
+The configuration placeholders are reserved for a dedicated Drive OAuth connection and folder ID. The Drive watcher is not active until its OAuth and change-detection implementation is added. Discord remains the first supported source.
 
-**Current limits:** OAuth authorisation and local token storage are implemented, but token refresh, disconnect/revoke, posting, analytics, inbox and scheduling are not yet implemented. A successful login does not mean those workflows are ready.
+## Important limitations
 
-## Server: do I need one?
-
-No cloud server. The local Node.js process is still technically a server, but it runs privately on your PC and costs £0. It must stay open while using S.W.O.R.D. and automations stop when the PC is off. A cloud server would keep scheduled jobs running 24/7 and allow remote access, but adds hosting cost and security/maintenance. For your local-first setup, don't rent one.
-
-Official docs: https://developers.facebook.com/docs/instagram-platform/ · https://developers.tiktok.com/doc/login-kit-overview/ · https://developers.google.com/identity/protocols/oauth2 · https://developers.google.com/youtube/v3
+A working Discord intake proves only that S.W.O.R.D. can receive and queue media. It does not grant permission to publish on Instagram, TikTok or YouTube. Those platform APIs have separate account eligibility, app review, scopes and upload requirements. Do not treat a queued item as published.

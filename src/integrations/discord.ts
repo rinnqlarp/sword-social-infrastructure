@@ -13,17 +13,20 @@ export async function startDiscordIngest(args:IngestArgs){
  const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent],partials:[Partials.Channel]});
  client.on("messageCreate",async message=>{
   if(message.author.bot||message.channelId!==args.channelId)return;
+  args.logger.info({channelId:message.channelId,messageId:message.id,attachmentCount:message.attachments.size},"Discord upload-channel message received");
+  if(message.attachments.size===0){args.logger.info({messageId:message.id},"Discord message had no attachments");return;}
   for(const attachment of message.attachments.values()){
+   args.logger.info({messageId:message.id,fileName:attachment.name,fileSize:attachment.size,contentType:attachment.contentType},"Discord attachment detected");
    const original=basename(attachment.name||"upload.mp4");
    const ext=extname(original).toLowerCase();
    if(!VIDEO_EXTENSIONS.has(ext)){await message.reply("S.W.O.R.D. intake accepts MP4, MOV, M4V or WEBM video files only.");continue;}
    if(attachment.size>args.maxBytes){await message.reply("That video is larger than the configured S.W.O.R.D. upload limit.");continue;}
-   const exists=await args.prisma.publishingJob.findUnique({where:{sourceMessageId:message.id}});
-   if(exists)continue;
    const storedFileName=randomUUID()+ext;
    const finalPath=join(args.storageDir,storedFileName);
    const tempPath=finalPath+".part";
    try{
+    const exists=await args.prisma.publishingJob.findUnique({where:{sourceMessageId:message.id}});
+    if(exists){args.logger.info({messageId:message.id},"Discord message already queued; skipping duplicate");continue;}
     await mkdir(args.storageDir,{recursive:true});
     const response=await fetch(attachment.url);
     if(!response.ok||!response.body)throw new Error("Could not download Discord attachment");

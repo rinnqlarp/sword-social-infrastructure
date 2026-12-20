@@ -1,9 +1,8 @@
 generator client { provider = "prisma-client-js" }
 datasource db { provider = "sqlite" url = env("DATABASE_URL") }
-enum Provider { META TIKTOK YOUTUBE }
 model SocialAccount {
  id String @id @default(cuid())
- provider Provider
+ provider String
  providerUserId String
  username String?
  displayName String?

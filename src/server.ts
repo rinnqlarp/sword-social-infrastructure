@@ -16,7 +16,7 @@ import type {ProviderName,ProviderAdapter} from "./providers/types.js";
 const app=Fastify({logger:true,bodyLimit:2*1024*1024});
 const here=dirname(fileURLToPath(import.meta.url));
 await app.register(fastifyStatic,{root:resolve(here,"../web"),prefix:"/"});
-await app.register(helmet);await app.register(cors,{origin:false});await app.register(rateLimit,{max:60,timeWindow:"1 minute"});
+await app.register(helmet,{contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","https://fonts.googleapis.com"],fontSrc:["'self'","https://fonts.gstatic.com"],imgSrc:["'self'","data:"],objectSrc:["'none'"],baseUri:["'self'"],frameAncestors:["'none'"]}}});await app.register(cors,{origin:false});await app.register(rateLimit,{max:60,timeWindow:"1 minute"});
 const adapters:Record<ProviderName,ProviderAdapter>={meta:metaAdapter,tiktok:tiktokAdapter,youtube:youtubeAdapter};
 const enumMap={meta:"META",tiktok:"TIKTOK",youtube:"YOUTUBE"} as const;
 const requireAdmin=async(req:import("fastify").FastifyRequest,reply:import("fastify").FastifyReply)=>{const auth=req.headers.authorization??"";if(!safeEqual(auth,`Bearer ${config.SWORD_ADMIN_API_KEY}`))return reply.code(401).send({error:"Unauthorized"});};

@@ -14,7 +14,7 @@ npm install
 if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 npm run db:generate
 if ($LASTEXITCODE -ne 0) { throw "Prisma client generation failed" }
-npm run db:migrate -- --name init
+npm run db:migrate
 if ($LASTEXITCODE -ne 0) { throw "Database migration failed" }
 Write-Host "S.W.O.R.D. is ready. Starting at http://127.0.0.1:8080" -ForegroundColor Green
 npm run dev

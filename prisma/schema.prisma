@@ -1,0 +1,34 @@
+generator client { provider = "prisma-client-js" }
+datasource db { provider = "postgresql" url = env("DATABASE_URL") }
+enum Provider { META TIKTOK YOUTUBE }
+model SocialAccount {
+ id String @id @default(cuid())
+ provider Provider
+ providerUserId String
+ username String?
+ displayName String?
+ encryptedAccessToken String
+ encryptedRefreshToken String?
+ tokenExpiresAt DateTime?
+ scopes String[]
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@unique([provider, providerUserId])
+}
+model OAuthState {
+ id String @id @default(cuid())
+ stateHash String @unique
+ provider Provider
+ verifier String?
+ expiresAt DateTime
+ createdAt DateTime @default(now())
+}
+model AuditEvent {
+ id String @id @default(cuid())
+ action String
+ provider Provider?
+ accountId String?
+ outcome String
+ detail Json?
+ createdAt DateTime @default(now())
+}

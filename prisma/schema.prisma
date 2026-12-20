@@ -41,3 +41,19 @@ model AuditEvent {
   detail    String?
   createdAt DateTime @default(now())
 }
+
+model PublishingJob {
+  id               String   @id @default(cuid())
+  source           String
+  sourceMessageId  String   @unique
+  sourceChannelId  String?
+  originalFileName String
+  storedFileName   String
+  mimeType         String
+  fileSize         Int
+  status           String   @default("queued")
+  targetPlatforms  String   @default("[\"meta\",\"tiktok\",\"youtube\"]")
+  error            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}

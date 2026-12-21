@@ -222,8 +222,8 @@ export async function startDiscordIngest(args:IngestArgs){
      const selected=JSON.parse(job.targetPlatforms||"[]") as string[];
      const provider=action==="publish-instagram"?"meta":"tiktok";
      if(!selected.includes(provider)){await interaction.reply({content:"Select "+(provider==="meta"?"Instagram":"TikTok")+" in the platform selector before publishing.",ephemeral:true});return;}
-     const actionName=provider==="meta"?"instagram.reel.publish":"tiktok.video.submit";
-     const prior=await args.prisma.auditEvent.findFirst({where:{action:actionName,detail:{contains:jobId},outcome:"success"}});
+     const actionNames=provider==="meta"?["instagram.reel.publish"]:["tiktok.video.submit","tiktok.video.complete"];
+     const prior=await args.prisma.auditEvent.findFirst({where:{action:{in:actionNames},detail:{contains:jobId}}});
      if(prior){await interaction.reply({content:"S.W.O.R.D. has already recorded a submission for this platform and video. I won't send a duplicate.",ephemeral:true});return;}
      if(job.status==="processing"){await interaction.reply({content:"This video is already processing on a platform. Wait for its result before starting another upload.",ephemeral:true});return;}
      await interaction.deferReply({ephemeral:true});

@@ -38,7 +38,7 @@ async function stageComposioVideo(apiKey:string,toolkit:string,toolSlug:string,f
  const putUrl=staged.new_presigned_url??staged.newPresignedUrl;
  const s3key=staged.key;
  if(!putUrl||!s3key)throw new Error("Composio did not return a usable media upload reference.");
- const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:bytes,signal:AbortSignal.timeout(120000)});
+ const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:new Uint8Array(bytes),signal:AbortSignal.timeout(120000)});
  if(!uploaded.ok)throw new Error("Composio media storage upload failed ("+uploaded.status+").");
  return {name:filename,mimetype:mime,s3key};
 }

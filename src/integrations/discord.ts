@@ -148,7 +148,23 @@ export async function startDiscordIngest(args:IngestArgs){
      if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — "+result.redirect_url);
      else rows.push("• "+toolkit.toUpperCase()+": Composio returned no sign-in URL.");
     }
-    await interaction.editReply({content:"**S.W.O.R.D. social account connections**\\n\\nThese connections are private to your Discord identity in this server. Tina can run this same command from her own Discord account later; her connections will be stored separately from yours.\\n\\n"+rows.join("\\n")+"\\n\\nOpen each sign-in link and approve the requested permissions. This creates account connections only; publishing is not enabled yet."});
+    const platformNames=["INSTAGRAM","TIKTOK","YOUTUBE"];
+    const fields=platformNames.map(name=>{
+     const line=rows.find(row=>row.includes("**"+name+"**"));
+     const url=line?.match(/https?:\\/\\/[^\\s]+/)?.[0];
+     return {name,value:url?"[Connect "+name.charAt(0)+name.slice(1).toLowerCase()+" account]("+url+")":(line?.replace(/\\*/g,"")??"Sign-in link unavailable."),inline:false};
+    });
+    const embed=new EmbedBuilder()
+     .setColor(0x22c55e)
+     .setTitle("Connect your social accounts")
+     .setDescription("Use the links below to securely connect your own creator accounts. Each link opens the platform's sign-in and permission screen.")
+     .addFields(fields)
+     .addFields(
+      {name:"Your account is private",value:"These connections belong to your Discord account in this server. Tina should run **/connect-socials** while signed into her own Discord account. Her Instagram, TikTok and YouTube connections will be kept separate from yours.",inline:false},
+      {name:"What to do",value:"1. Open each platform link.\\n2. Sign in to the correct creator account.\\n3. Approve the requested permissions.\\n4. Return to Discord.\\n\\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
+     )
+     .setFooter({text:"S.W.O.R.D. • Social account setup"});
+    await interaction.editReply({content:"",embeds:[embed]});
     return;
    }
    if(interaction.commandName==="tva-setup"){

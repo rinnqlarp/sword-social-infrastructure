@@ -53,6 +53,7 @@ export async function startDiscordIngest(args:IngestArgs){
    const commands=[
     new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
     new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),
+    new SlashCommandBuilder().setName("tva-setup").setDescription("Create the T.V.A. H.Q. channel layout without deleting existing content"),
     new SlashCommandBuilder().setName("sword-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
    ].map(x=>x.toJSON());
    const rest=new REST({version:"10"}).setToken(args.botToken!);
@@ -95,6 +96,34 @@ export async function startDiscordIngest(args:IngestArgs){
     await args.prisma.publishingJob.update({where:{id:jobId},data:{scheduledAt:date}});await interaction.reply({content:"Schedule saved for "+date.toISOString()+". Automatic posting is not active until platform publishing is connected.",ephemeral:true});return;
    }
    if(!interaction.isChatInputCommand())return;
+   if(interaction.commandName==="tva-setup"){
+    if(!interaction.inGuild()||!interaction.guild){await interaction.reply({content:"Run this command inside T.V.A. H.Q.",ephemeral:true});return;}
+    const member=await interaction.guild.members.fetch(interaction.user.id);
+    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.reply({content:"Only a server administrator can run this setup.",ephemeral:true});return;}
+    await interaction.deferReply({ephemeral:true});
+    const layout=[
+     {name:"central command",channels:["announcements","system-status","agent-communications"]},
+     {name:"sword distribution",channels:["sword-uploads","rinqeu-uploads","tina-uploads","publishing-queue"]},
+     {name:"friday creative",channels:["friday-command","content-ideas","video-production"]},
+     {name:"archives",channels:["content-library","completed-uploads"]}
+    ];
+    const createdCategories:string[]=[];const createdChannels:string[]=[];const existing:string[]=[];
+    for(const group of layout){
+     let category=interaction.guild.channels.cache.find(c=>c.type===0+4&&c.name===group.name);
+     if(!category){category=await interaction.guild.channels.create({name:group.name,type:4,reason:"Create T.V.A. H.Q. channel layout"});createdCategories.push(group.name);}
+     for(const name of group.channels){
+      const found=interaction.guild.channels.cache.find(c=>c.type===0&&c.name===name);
+      if(found){existing.push(name);continue;}
+      await interaction.guild.channels.create({name,type:0,parent:category.id,reason:"Create T.V.A. H.Q. channel layout"});
+      createdChannels.push(name);
+     }
+    }
+    await interaction.editReply({content:"T.V.A. H.Q. setup finished.\\n\\nCategories created: "+(createdCategories.join(", ")||"none")+
+     "\\nChannels created: "+(createdChannels.join(", ")||"none")+
+     "\\nAlready present (left untouched): "+(existing.join(", ")||"none")+
+     "\\n\\nNo existing channels, messages or roles were deleted or renamed. Existing S.W.O.R.D. intake configuration was not changed. Note: the new upload channels are created, but S.W.O.R.D. currently watches only its configured intake channel; routing uploads from the new channels requires a separate follow-up change."});
+    return;
+   }
    if(interaction.commandName==="sword-help"){
     await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. command centre").setDescription("Upload a video in this channel to receive interactive controls for caption, platform selection, scheduling, approval and activity.").addFields({name:"/queue",value:"Show queued videos and controls."},{name:"/sword-status",value:"Check intake and queue status."},{name:"Limitations",value:"AI caption generation and actual social publishing are not connected yet. Scheduling and approval are saved only."})]});return;
    }

@@ -191,20 +191,21 @@ export async function startDiscordIngest(args:IngestArgs){
     await args.prisma.publishingJob.update({where:{id:jobId},data:{scheduledAt:date}});await interaction.reply({content:"Schedule saved for "+date.toISOString()+". Automatic posting is not active until platform publishing is connected.",ephemeral:true});return;
    }
    if(!interaction.isChatInputCommand())return;
+   if(interaction.commandName==="social-status"){
+    if(!interaction.inGuild()||!interaction.guildId){await interaction.reply({content:"Run this inside your S.W.O.R.D. server.",ephemeral:true});return;}
+    if(!args.composioApiKey){await interaction.reply({content:"Connection checks are unavailable because Composio is not configured.",ephemeral:true});return;}
+    await interaction.deferReply({ephemeral:true});
+    const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
+    const all=health.every(item=>item.status==="CONNECTED");
+    const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
+    await interaction.editReply({content:all?"**Connection successful — Instagram, TikTok and YouTube are all connected.**":"Connection check complete. Finish any pending authorisations, then refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
+    return;
+   }
    if(interaction.commandName==="connect-socials"){
     if(!interaction.inGuild()||!interaction.guild){await interaction.reply({content:"Run this command inside your server.",ephemeral:true});return;}
     await interaction.deferReply({ephemeral:true});
-    const member=await interaction.guild.members.fetch(interaction.user.id);
-    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.editReply({content:"Only a server administrator can connect social accounts."});return;}
     if(!args.composioApiKey){await interaction.editReply({content:"Composio is not configured on the server. The deployment is missing COMPOSIO_API_KEY; I have left the login flow safely disabled rather than exposing credentials."});return;}
     const userId="sword:"+interaction.guildId+":"+interaction.user.id;
-    if(interaction.commandName==="social-status"){
-     const health=await getSocialHealth(args.composioApiKey,userId);
-     const embed=socialHealthEmbed(health,true);
-     const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
-     await interaction.editReply({content:health.every(item=>item.status==="CONNECTED")?"**Connection successful — all three platforms are ready for S.W.O.R.D. to use.**":"Some accounts still need attention. Complete any pending sign-ins, then refresh this check.",embeds:[embed],components:[row]});
-     return;
-    }
     const base="https://backend.composio.dev/api/v3.1";
     const headers={"x-api-key":args.composioApiKey,"Content-Type":"application/json"};
     const request=(url:string,init:RequestInit={})=>fetch(url,{...init,headers:{...headers,...(init.headers||{})},signal:AbortSignal.timeout(12000)});
@@ -267,7 +268,8 @@ export async function startDiscordIngest(args:IngestArgs){
       {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord.\n\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
      )
      .setFooter({text:"S.W.O.R.D. • Social account setup"});
-    const verifyRow=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("I have connected — verify accounts").setStyle(ButtonStyle.Success));\n    await interaction.editReply({content:"",embeds:[embed],components:[verifyRow]});
+    const verifyRow=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("I have connected — verify accounts").setStyle(ButtonStyle.Success));
+    await interaction.editReply({content:"",embeds:[embed],components:[verifyRow]});
     return;
    }
    if(interaction.commandName==="tva-setup"){

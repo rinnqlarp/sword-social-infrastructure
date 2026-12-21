@@ -54,6 +54,10 @@ model PublishingJob {
   status           String   @default("queued")
   targetPlatforms  String   @default("[\"meta\",\"tiktok\",\"youtube\"]")
   error            String?
+  caption          String?
+  captionGenerated Boolean  @default(false)
+  scheduledAt      DateTime?
+  approved         Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }

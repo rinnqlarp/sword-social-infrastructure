@@ -28,6 +28,26 @@ async function getSocialHealth(apiKey:string,userId:string):Promise<SocialHealth
   return {toolkit,status:active?"CONNECTED":pending?"PENDING":account?String(account.status??"NEEDS_ATTENTION").toUpperCase():"NOT_CONNECTED",alias:account?.alias,accountId:account?.id};
  });
 }
+
+async function stageComposioVideo(apiKey:string,toolkit:string,toolSlug:string,filename:string,mime:string,bytes:Buffer){
+ const base="https://backend.composio.dev/api/v3.1";
+ const headers={"x-api-key":apiKey,"Content-Type":"application/json"};
+ const response=await fetch(base+"/files/upload/request",{method:"POST",headers,body:JSON.stringify({toolkit_slug:toolkit,tool_slug:toolSlug,filename,mimetype:mime,md5:createHash("md5").update(bytes).digest("hex")}),signal:AbortSignal.timeout(20000)});
+ if(!response.ok)throw new Error("Composio media staging failed ("+response.status+"): "+(await response.text()).slice(0,400));
+ const staged=await response.json() as any;
+ const putUrl=staged.new_presigned_url??staged.newPresignedUrl;
+ const s3key=staged.key;
+ if(!putUrl||!s3key)throw new Error("Composio did not return a usable media upload reference.");
+ const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:bytes,signal:AbortSignal.timeout(120000)});
+ if(!uploaded.ok)throw new Error("Composio media storage upload failed ("+uploaded.status+").");
+ return {name:filename,mimetype:mime,s3key};
+}
+async function executeComposio(apiKey:string,toolSlug:string,userId:string,toolArgs:any){
+ const response=await fetch("https://backend.composio.dev/api/v3.1/tools/execute/"+toolSlug,{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({user_id:userId,version:"latest",arguments:toolArgs}),signal:AbortSignal.timeout(180000)});
+ const payload=await response.json() as any;
+ if(!response.ok||payload.successful===false||payload.error)throw new Error(toolSlug+" failed ("+response.status+"): "+JSON.stringify(payload).slice(0,900));
+ return payload.data??payload;
+}
 function socialHealthEmbeds(health:SocialHealth[],verified:boolean){
  const all=health.every(item=>item.status==="CONNECTED");
  const brand:{[key:string]:{label:string;emoji:string;color:number;icon:string}}={
@@ -89,7 +109,8 @@ export async function startDiscordIngest(args:IngestArgs){
     const controls=[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+job.id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+job.id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+job.id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+job.id).setPlaceholder("Choose Instagram, TikTok or YouTube").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),
-     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:publish-youtube:"+job.id).setLabel("Upload YouTube (Private)").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Secondary))
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:publish-youtube:"+job.id).setLabel("Upload YouTube (Private)").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Secondary)),
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:publish-instagram:"+job.id).setLabel("Publish Instagram Reel").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:publish-tiktok:"+job.id).setLabel("Publish TikTok").setStyle(ButtonStyle.Primary))
     ];
     await message.reply({content:"S.W.O.R.D. received **"+original+"** and added it to your publishing queue. Would you like me to generate a caption?",components:controls});
    }catch(error){
@@ -192,6 +213,46 @@ export async function startDiscordIngest(args:IngestArgs){
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"published",targetPlatforms:JSON.stringify(["youtube"]),error:null,approved:true}});
      await args.prisma.auditEvent.create({data:{action:"youtube.upload",provider:"YOUTUBE",outcome:"success",detail:JSON.stringify({jobId,videoId,privacyStatus:"private",userId})}});
      await interaction.editReply({content:"**YouTube upload complete.**\nPrivacy requested: **Private**\n[Open video](https://youtu.be/"+videoId+")\n[Check privacy in YouTube Studio](https://studio.youtube.com/video/"+videoId+"/edit)"});return;
+    }
+
+    if(action==="publish-instagram"||action==="publish-tiktok"){
+     if(!args.composioApiKey){await interaction.reply({content:"Publishing is unavailable: S.W.O.R.D. has no Composio project key.",ephemeral:true});return;}
+     if(!job.ownerDiscordUserId||!job.ownerGuildId||!interaction.inGuild()||interaction.user.id!==job.ownerDiscordUserId||interaction.guildId!==job.ownerGuildId){await interaction.reply({content:"Only the Discord user who uploaded this video can publish it through their connected accounts.",ephemeral:true});return;}
+     if(!job.approved){await interaction.reply({content:"This video has not been approved yet. Press Approve first; no content has been published.",ephemeral:true});return;}
+     const selected=JSON.parse(job.targetPlatforms||"[]") as string[];
+     const provider=action==="publish-instagram"?"meta":"tiktok";
+     if(!selected.includes(provider)){await interaction.reply({content:"Select "+(provider==="meta"?"Instagram":"TikTok")+" in the platform selector before publishing.",ephemeral:true});return;}
+     if(job.status==="published"||job.status==="processing"){await interaction.reply({content:"This job is already marked "+job.status+". I won't risk sending a duplicate post.",ephemeral:true});return;}
+     await interaction.deferReply({ephemeral:true});
+     const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
+     const bytes=await readFile(join(args.storageDir,job.storedFileName));
+     const mime=job.mimeType&&job.mimeType.startsWith("video/")?job.mimeType:"video/mp4";
+     const caption=String(job.caption??"").slice(0,2200);
+     if(provider==="meta"){
+      const profile=await executeComposio(args.composioApiKey,"INSTAGRAM_GET_USER_INFO",userId,{ig_user_id:"me",fields:"id,username,account_type"});
+      const igUserId=profile.id??profile.data?.id;
+      if(!igUserId)throw new Error("Instagram did not return a Business/Creator account ID. Confirm the connected Instagram account is a Business or Creator profile.");
+      const videoFile=await stageComposioVideo(args.composioApiKey,"instagram","INSTAGRAM_POST_IG_USER_MEDIA",job.originalFileName,mime,bytes);
+      const container=await executeComposio(args.composioApiKey,"INSTAGRAM_POST_IG_USER_MEDIA",userId,{ig_user_id:String(igUserId),video_file:videoFile,media_type:"REELS",caption,share_to_feed:true});
+      const creationId=container.id??container.data?.id;
+      if(!creationId)throw new Error("Instagram did not return a Reel container ID: "+JSON.stringify(container).slice(0,700));
+      const published=await executeComposio(args.composioApiKey,"INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH",userId,{ig_user_id:String(igUserId),creation_id:String(creationId),max_wait_seconds:300,poll_interval_seconds:5});
+      const mediaId=published.id??published.data?.id;
+      if(!mediaId)throw new Error("Instagram did not confirm a published media ID: "+JSON.stringify(published).slice(0,700));
+      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"published",error:null}});
+      await args.prisma.auditEvent.create({data:{action:"instagram.reel.publish",provider:"META",outcome:"success",detail:JSON.stringify({jobId,mediaId,userId})}});
+      await interaction.editReply({content:"**Instagram Reel published successfully.**\nMedia ID: "+mediaId+"\n[Open Instagram](https://www.instagram.com/)"});return;
+     }
+     const creator=await executeComposio(args.composioApiKey,"TIKTOK_QUERY_CREATOR_INFO",userId,{});
+     const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??[];
+     if(!Array.isArray(privacy)||!privacy.includes("SELF_ONLY"))throw new Error("TikTok did not confirm SELF_ONLY as an available privacy setting. No upload was sent.");
+     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEO",job.originalFileName,mime,bytes);
+     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEO",userId,{file_to_upload:file,caption,publish:true,privacy_level:"SELF_ONLY"});
+     const publishId=result.publish_id??result.data?.publish_id;
+     if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
+     await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"processing",error:null}});
+     await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
+     await interaction.editReply({content:"**TikTok accepted the private video submission.**\nPrivacy: **Only you (SELF_ONLY)**\nPublish ID: "+publishId+"\nS.W.O.R.D. will not retry automatically, to avoid duplicate posts. Check TikTok processing in the next step."});return;
     }
     if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Nothing has been published: social publishing integrations are not connected yet.",ephemeral:true});return;}
     if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\nQueue status: "+job.status+"\nApproved: "+(job.approved?"Yes":"No")+"\nCaption: "+(job.caption?"Saved":"Not added")+"\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}
@@ -354,7 +415,8 @@ export async function startDiscordIngest(args:IngestArgs){
     const components=jobs.length?[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+jobs[0].id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+jobs[0].id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+jobs[0].id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+jobs[0].id).setPlaceholder("Choose platforms for newest video").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),
-     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+jobs[0].id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:analytics:"+jobs[0].id).setLabel("View analytics").setStyle(ButtonStyle.Primary))
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+jobs[0].id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:analytics:"+jobs[0].id).setLabel("View analytics").setStyle(ButtonStyle.Primary)),
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:publish-instagram:"+jobs[0].id).setLabel("Publish Instagram Reel").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:publish-tiktok:"+jobs[0].id).setLabel("Publish TikTok").setStyle(ButtonStyle.Primary))
     ]:[];
     await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. publishing queue").setDescription(description).setFooter({text:"Controls apply to the newest video. Approval and scheduling do not publish automatically."})],components});return;
    }

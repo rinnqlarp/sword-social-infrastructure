@@ -177,7 +177,7 @@ export async function startDiscordIngest(args:IngestArgs){
     if(action==="generate"){await interaction.reply({content:"AI caption generation is not connected yet. You can use Edit caption to write and save one manually.",ephemeral:true});return;}
     if(action==="edit"){
      const modal=new ModalBuilder().setCustomId("sword:caption:"+jobId).setTitle("Edit caption");
-     modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("caption").setLabel("Write your caption").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(2200).setValue(job.caption??"")));
+     modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("caption").setLabel("Post caption (not video subtitles)").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(2200).setValue(job.caption??"")));
      await interaction.showModal(modal);return;
     }
     if(action==="schedule"){
@@ -250,14 +250,14 @@ export async function startDiscordIngest(args:IngestArgs){
      }
      const creator=await executeComposio(args.composioApiKey,"TIKTOK_QUERY_CREATOR_INFO",userId,{});
      const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??creator.data?.data?.privacy_level_options??[];
-     if(!Array.isArray(privacy)||!privacy.includes("SELF_ONLY"))throw new Error("TikTok did not confirm SELF_ONLY as an available privacy setting. No upload was sent.");
+     if(!Array.isArray(privacy)||!privacy.includes("PUBLIC_TO_EVERYONE"))throw new Error("TikTok does not currently allow public posting for this connected app/account. Available privacy settings: "+(Array.isArray(privacy)?privacy.join(", "):"not returned")+". No upload was sent.");
      const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEOS",job.originalFileName,mime,bytes);
-     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEOS",userId,{files_to_upload:[file],caption,publish:true,privacy_level:"SELF_ONLY"});
+     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEOS",userId,{files_to_upload:[file],caption,publish:true,privacy_level:"PUBLIC_TO_EVERYONE"});
      const uploadResult=result.results?.[0]??result.data?.results?.[0]??result.data?.data?.results?.[0];
      if(uploadResult?.error)throw new Error("TikTok upload failed: "+String(uploadResult.error).slice(0,700));
      const publishId=uploadResult?.publish_id??result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
      if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
-     await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
+     await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"PUBLIC_TO_EVERYONE",userId})}});
      const pollDelays=[5000,10000,20000];
      let finalStatus:any=null;
      for(const wait of pollDelays){
@@ -274,13 +274,13 @@ export async function startDiscordIngest(args:IngestArgs){
       const allDone=selected.every((p:string)=>completedPlatforms.includes(p));
       await args.prisma.publishingJob.update({where:{id:jobId},data:{status:allDone?"published":"partial",error:null}});
       await args.prisma.auditEvent.create({data:{action:"tiktok.video.complete",provider:"TIKTOK",outcome:"success",detail:JSON.stringify({jobId,publishId,userId})}});
-      await (interaction as any).editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId});return;
+      await (interaction as any).editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Public**\\nPublish ID: "+publishId});return;
      }
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"processing",error:null}});
-     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
+     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Public**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
 
     }
-    if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Nothing has been published: social publishing integrations are not connected yet.",ephemeral:true});return;}
+    if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Choose **Publish Instagram Reel** or **Publish TikTok** when you are ready to publish.",ephemeral:true});return;}
     if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\nQueue status: "+job.status+"\nApproved: "+(job.approved?"Yes":"No")+"\nCaption: "+(job.caption?"Saved":"Not added")+"\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}
    }
    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("sword:platforms:")){

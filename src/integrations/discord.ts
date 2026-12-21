@@ -134,11 +134,17 @@ export async function startDiscordIngest(args:IngestArgs){
     const configs=Array.isArray(payload.items)?payload.items:[];
     const rows:string[]=[];
     for(const toolkit of ["instagram","tiktok","youtube"]){
-     const auth=configs.find((x:any)=>x.toolkit?.slug?.toLowerCase()===toolkit&&x.status==="ENABLED");
-     if(!auth){rows.push("• "+toolkit.toUpperCase()+": no enabled Composio-managed auth configuration found. Enable its auth config in Composio first.");continue;}
-     const created=await request(base+"/connected_accounts/link",{method:"POST",body:JSON.stringify({auth_config_id:auth.id,user_id:"sword:"+interaction.guildId+":"+interaction.user.id,alias:"S.W.O.R.D. "+toolkit})});
-     if(!created.ok){const detail=(await created.text()).slice(0,500);args.logger.error({toolkit,status:created.status,detail},"Composio connection link creation failed");rows.push("• "+toolkit.toUpperCase()+": Composio rejected the link request ("+created.status+").");continue;}
-     const result=await created.json() as any;
+     let auth=configs.find((x:any)=>x.toolkit?.slug?.toLowerCase()===toolkit&&x.status==="ENABLED"&&x.is_composio_managed!==false);
+     if(!auth){
+      const configured=await request(base+"/auth_configs",{method:"POST",body:JSON.stringify({toolkit:{slug:toolkit}})});
+      if(!configured.ok){const detail=(await configured.text()).slice(0,500);args.logger.error({toolkit,status:configured.status,detail},"Composio managed auth config creation failed");rows.push("• "+toolkit.toUpperCase()+": couldn't initialise its Composio sign-in ("+configured.status+").");continue;}
+      const createdConfig=await configured.json() as any;
+      auth=createdConfig.auth_config??createdConfig;
+      if(!auth?.id){args.logger.error({toolkit,response:createdConfig},"Composio auth config response had no id");rows.push("• "+toolkit.toUpperCase()+": Composio did not return an auth configuration ID.");continue;}
+     }
+     const linked=await request(base+"/connected_accounts/link",{method:"POST",body:JSON.stringify({auth_config_id:auth.id,user_id:"sword:"+interaction.guildId+":"+interaction.user.id})});
+     if(!linked.ok){const detail=(await linked.text()).slice(0,500);args.logger.error({toolkit,status:linked.status,detail},"Composio connection link creation failed");rows.push("• "+toolkit.toUpperCase()+": Composio rejected the sign-in request ("+linked.status+").");continue;}
+     const result=await linked.json() as any;
      if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — "+result.redirect_url);
      else rows.push("• "+toolkit.toUpperCase()+": Composio returned no sign-in URL.");
     }

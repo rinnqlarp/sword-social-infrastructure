@@ -9,6 +9,36 @@ import {Readable} from "node:stream";
 import {randomUUID} from "node:crypto";
 
 const VIDEO_EXTENSIONS=new Set([".mp4",".mov",".m4v",".webm"]);
+type SocialHealth={toolkit:string;status:string;alias?:string;accountId?:string};
+async function getSocialHealth(apiKey:string,userId:string):Promise<SocialHealth[]>{
+ const base="https://backend.composio.dev/api/v3.1";
+ const query=new URLSearchParams();
+ query.append("user_ids",userId);
+ for(const toolkit of ["instagram","tiktok","youtube"])query.append("toolkit_slugs",toolkit);
+ query.set("limit","100");
+ const response=await fetch(base+"/connected_accounts?"+query.toString(),{headers:{"x-api-key":apiKey},signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw new Error("Composio connection health check failed ("+response.status+").");
+ const payload=await response.json() as any;
+ const accounts=Array.isArray(payload.items)?payload.items:[];
+ return ["instagram","tiktok","youtube"].map(toolkit=>{
+  const matches=accounts.filter((account:any)=>String(account.toolkit?.slug??"").toLowerCase()===toolkit);
+  const active=matches.find((account:any)=>String(account.status??"").toUpperCase()==="ACTIVE"&&!account.is_disabled&&!account.isDisabled);
+  const pending=matches.find((account:any)=>["INITIATED","INITIALIZING"].includes(String(account.status??"").toUpperCase()));
+  const account=active??pending??matches[0];
+  return {toolkit,status:active?"CONNECTED":pending?"PENDING":account?String(account.status??"NEEDS_ATTENTION").toUpperCase():"NOT_CONNECTED",alias:account?.alias,accountId:account?.id};
+ });
+}
+function socialHealthEmbed(health:SocialHealth[],verified:boolean){
+ const all=health.every(item=>item.status==="CONNECTED");
+ const embed=new EmbedBuilder().setColor(all?0x22c55e:0xf59e0b).setTitle(all?"All social accounts connected":"Social account connection status")
+  .setDescription(health.map(item=>{
+   const icon=item.status==="CONNECTED"?"🟢":item.status==="PENDING"?"🟡":"🔴";
+   const label=item.status==="CONNECTED"?"Connected":item.status==="PENDING"?"Authorisation pending":item.status==="NOT_CONNECTED"?"Not connected":"Needs attention ("+item.status+")";
+   return icon+" **"+item.toolkit.toUpperCase()+"** — "+label+(item.alias?" · "+item.alias:"");
+  }).join("\n"))
+  .setFooter({text:verified?"Checked live against Composio • S.W.O.R.D.":"S.W.O.R.D. • Connection health"});
+ return embed;
+}
 type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string};
 export async function startDiscordIngest(args:IngestArgs){
  if(!args.botToken||!args.channelId){args.logger.info("Discord intake disabled: bot token or channel ID not configured");return;}
@@ -62,8 +92,8 @@ export async function startDiscordIngest(args:IngestArgs){
    const commands=[
     new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
     new SlashCommandBuilder().setName("queue-clear").setDescription("Remove unwanted queued videos without affecting published records"),
-    new SlashCommandBuilder().setName("connect-socials").setDescription("Generate secure sign-in links for Instagram, TikTok and YouTube"),
-    new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),
+    new SlashCommandBuilder().setName("connect-socials").setDescription("Connect or reuse your saved Instagram, TikTok and YouTube accounts"),\n    new SlashCommandBuilder().setName("social-status").setDescription("Check whether your Instagram, TikTok and YouTube accounts are connected"),
+    new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),\n    new SlashCommandBuilder().setName("social-status").setDescription("Check your connected social accounts"),
     new SlashCommandBuilder().setName("tva-setup").setDescription("Create the T.V.A. H.Q. channel layout without deleting existing content"),
     new SlashCommandBuilder().setName("sword-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
    ].map(x=>x.toJSON());
@@ -74,6 +104,16 @@ export async function startDiscordIngest(args:IngestArgs){
  });
  client.on("interactionCreate",async interaction=>{
   try{
+   if(interaction.isButton()&&interaction.customId==="sword:connections:verify"){
+    if(!interaction.inGuild()||!interaction.guildId){await interaction.reply({content:"Run this inside your S.W.O.R.D. server.",ephemeral:true});return;}
+    if(!args.composioApiKey){await interaction.reply({content:"Connection checks are unavailable because Composio is not configured.",ephemeral:true});return;}
+    await interaction.deferReply({ephemeral:true});
+    const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
+    const all=health.every(item=>item.status==="CONNECTED");
+    const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
+    await interaction.editReply({content:all?"**Connection successful — Instagram, TikTok and YouTube are all connected to your Discord account.**":"Connection check complete. Finish any pending authorisations, then tap refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
+    return;
+   }
    if(interaction.isButton()&&interaction.customId==="sword:clear-queue:confirm"){
     if(!interaction.inGuild()){await interaction.reply({content:"Run this in your server.",ephemeral:true});return;}
     const member=await interaction.guild!.members.fetch(interaction.user.id);
@@ -156,6 +196,14 @@ export async function startDiscordIngest(args:IngestArgs){
     const member=await interaction.guild.members.fetch(interaction.user.id);
     if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.editReply({content:"Only a server administrator can connect social accounts."});return;}
     if(!args.composioApiKey){await interaction.editReply({content:"Composio is not configured on the server. The deployment is missing COMPOSIO_API_KEY; I have left the login flow safely disabled rather than exposing credentials."});return;}
+    const userId="sword:"+interaction.guildId+":"+interaction.user.id;
+    if(interaction.commandName==="social-status"){
+     const health=await getSocialHealth(args.composioApiKey,userId);
+     const embed=socialHealthEmbed(health,true);
+     const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
+     await interaction.editReply({content:health.every(item=>item.status==="CONNECTED")?"**Connection successful — all three platforms are ready for S.W.O.R.D. to use.**":"Some accounts still need attention. Complete any pending sign-ins, then refresh this check.",embeds:[embed],components:[row]});
+     return;
+    }
     const base="https://backend.composio.dev/api/v3.1";
     const headers={"x-api-key":args.composioApiKey,"Content-Type":"application/json"};
     const request=(url:string,init:RequestInit={})=>fetch(url,{...init,headers:{...headers,...(init.headers||{})},signal:AbortSignal.timeout(12000)});
@@ -218,7 +266,7 @@ export async function startDiscordIngest(args:IngestArgs){
       {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord.\n\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
      )
      .setFooter({text:"S.W.O.R.D. • Social account setup"});
-    await interaction.editReply({content:"",embeds:[embed]});
+    const verifyRow=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("I have connected — verify accounts").setStyle(ButtonStyle.Success));\n    await interaction.editReply({content:"",embeds:[embed],components:[verifyRow]});
     return;
    }
    if(interaction.commandName==="tva-setup"){

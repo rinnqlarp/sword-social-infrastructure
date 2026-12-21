@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,Partials} from "discord.js";
+import {Client,GatewayIntentBits,Partials,REST,Routes,SlashCommandBuilder,EmbedBuilder} from "discord.js";
 import {createWriteStream} from "node:fs";
 import {mkdir,rename,unlink} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
@@ -41,6 +41,38 @@ export async function startDiscordIngest(args:IngestArgs){
    }
   }
  });
- client.once("ready",()=>args.logger.info({bot:client.user?.tag,channelId:args.channelId},"Discord intake connected"));
+ client.once("ready",async()=>{
+  args.logger.info({bot:client.user?.tag,channelId:args.channelId},"Discord intake connected");
+  try{
+   const commands=[
+    new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
+    new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),
+    new SlashCommandBuilder().setName("sword-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
+   ].map(x=>x.toJSON());
+   const rest=new REST({version:"10"}).setToken(args.botToken!);
+   await rest.put(Routes.applicationCommands(client.user!.id),{body:commands});
+   args.logger.info("S.W.O.R.D. Discord slash commands registered");
+  }catch(error){args.logger.error(error,"Could not register S.W.O.R.D. slash commands");}
+ });
+ client.on("interactionCreate",async interaction=>{
+  if(!interaction.isChatInputCommand())return;
+  try{
+   if(interaction.commandName==="sword-help"){
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. command centre").setDescription("Upload MP4, MOV, M4V or WEBM videos directly into the configured upload channel. S.W.O.R.D. will save them to the publishing queue.").addFields({name:"/queue",value:"Show your latest received videos."},{name:"/sword-status",value:"Check intake and queue status."},{name:"Important",value:"Uploads are queued only. Social publishing and scheduling are not enabled yet."})]});
+    return;
+   }
+   if(interaction.commandName==="sword-status"){
+    const count=await args.prisma.publishingJob.count();
+    const queued=await args.prisma.publishingJob.count({where:{status:"queued"}});
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. status").addFields({name:"Discord intake",value:"Connected",inline:true},{name:"Total videos",value:String(count),inline:true},{name:"Awaiting publishing",value:String(queued),inline:true}).setFooter({text:"Publishing is not enabled yet."})]});
+    return;
+   }
+   if(interaction.commandName==="queue"){
+    const jobs=await args.prisma.publishingJob.findMany({orderBy:{createdAt:"desc"},take:10,select:{originalFileName:true,fileSize:true,status:true,createdAt:true}});
+    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** · "+j.status+" · "+(j.fileSize/1048576).toFixed(1)+" MB · <t:"+Math.floor(new Date(j.createdAt).getTime()/1000)+":R>").join("\\n"):"No videos have been queued yet. Upload a video into this channel.";
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. publishing queue").setDescription(description).setFooter({text:"Received videos are queued, not published."})]});
+   }
+  }catch(error){args.logger.error(error,"S.W.O.R.D. command failed");if(interaction.isRepliable())await interaction.reply({content:"S.W.O.R.D. couldn't load that information. Please try again shortly.",ephemeral:true}).catch(()=>{});}
+ });
  await client.login(args.botToken);
 }

@@ -52,6 +52,7 @@ export async function startDiscordIngest(args:IngestArgs){
   try{
    const commands=[
     new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
+    new SlashCommandBuilder().setName("queue-clear").setDescription("Remove unwanted queued videos without affecting published records"),
     new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),
     new SlashCommandBuilder().setName("tva-setup").setDescription("Create the T.V.A. H.Q. channel layout without deleting existing content"),
     new SlashCommandBuilder().setName("sword-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
@@ -63,6 +64,20 @@ export async function startDiscordIngest(args:IngestArgs){
  });
  client.on("interactionCreate",async interaction=>{
   try{
+   if(interaction.isButton()&&interaction.customId==="sword:clear-queue:confirm"){
+    if(!interaction.inGuild()){await interaction.reply({content:"Run this in your server.",ephemeral:true});return;}
+    const member=await interaction.guild!.members.fetch(interaction.user.id);
+    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.reply({content:"Only a server administrator can clear the queue.",ephemeral:true});return;}
+    await interaction.deferReply({ephemeral:true});
+    const jobs=await args.prisma.publishingJob.findMany({where:{status:"queued"}});
+    let removedFiles=0;
+    for(const job of jobs){await unlink(join(args.storageDir,job.storedFileName)).then(()=>{removedFiles++;}).catch(()=>{});}
+    const result=await args.prisma.publishingJob.deleteMany({where:{status:"queued"}});
+    await interaction.editReply({content:"Queue cleared. Removed "+result.count+" queued video record(s) and "+removedFiles+" stored media file(s). Published/non-queued records were left untouched."});return;
+   }
+   if(interaction.isButton()&&interaction.customId==="sword:clear-queue:cancel"){
+    await interaction.update({content:"Queue clearing cancelled. No videos were removed.",components:[]});return;
+   }
    if(interaction.isButton()&&interaction.customId.startsWith("sword:")){
     const [,action,jobId]=interaction.customId.split(":");
     const job=await args.prisma.publishingJob.findUnique({where:{id:jobId}});
@@ -137,6 +152,15 @@ export async function startDiscordIngest(args:IngestArgs){
    if(interaction.commandName==="sword-status"){
     const count=await args.prisma.publishingJob.count();const queued=await args.prisma.publishingJob.count({where:{status:"queued"}});
     await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. status").addFields({name:"Discord intake",value:"Connected",inline:true},{name:"Total videos",value:String(count),inline:true},{name:"Awaiting publishing",value:String(queued),inline:true}).setFooter({text:"Social publishing is not connected yet."})]});return;
+   }
+   if(interaction.commandName==="queue-clear"){
+    if(!interaction.inGuild()||!interaction.guild){await interaction.reply({content:"Run this command inside your server.",ephemeral:true});return;}
+    const member=await interaction.guild.members.fetch(interaction.user.id);
+    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.reply({content:"Only a server administrator can clear the queue.",ephemeral:true});return;}
+    const count=await args.prisma.publishingJob.count({where:{status:"queued"}});
+    if(count===0){await interaction.reply({content:"There are no queued videos to clear.",ephemeral:true});return;}
+    const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:clear-queue:confirm").setLabel("Yes, clear queued videos").setStyle(ButtonStyle.Danger),new ButtonBuilder().setCustomId("sword:clear-queue:cancel").setLabel("Cancel").setStyle(ButtonStyle.Secondary));
+    await interaction.reply({content:"This will permanently remove "+count+" queued video(s) and their stored media files. Published/non-queued records will not be touched. Are you sure?",components:[row],ephemeral:true});return;
    }
    if(interaction.commandName==="queue"){
     const jobs=await args.prisma.publishingJob.findMany({orderBy:{createdAt:"desc"},take:10});

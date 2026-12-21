@@ -249,11 +249,11 @@ export async function startDiscordIngest(args:IngestArgs){
       await interaction.editReply({content:"**Instagram Reel published successfully.**\nMedia ID: "+mediaId+"\n[Open Instagram](https://www.instagram.com/)"});return;
      }
      const creator=await executeComposio(args.composioApiKey,"TIKTOK_QUERY_CREATOR_INFO",userId,{});
-     const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??[];
+     const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??creator.data?.data?.privacy_level_options??[];
      if(!Array.isArray(privacy)||!privacy.includes("SELF_ONLY"))throw new Error("TikTok did not confirm SELF_ONLY as an available privacy setting. No upload was sent.");
-     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEO",job.originalFileName,mime,bytes);
-     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEO",userId,{file_to_upload:file,caption,publish:true,privacy_level:"SELF_ONLY"});
-     const publishId=result.publish_id??result.data?.publish_id;
+     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEOS",job.originalFileName,mime,bytes);
+     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEOS",userId,{files_to_upload:[file],caption,publish:true,privacy_level:"SELF_ONLY"});
+     const uploadResult=result.results?.[0]??result.data?.results?.[0]??result.data?.data?.results?.[0];\n     if(uploadResult?.error)throw new Error("TikTok upload failed: "+String(uploadResult.error).slice(0,700));\n     const publishId=uploadResult?.publish_id??result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
      if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
      await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
      const pollDelays=[5000,10000,20000];
@@ -261,11 +261,11 @@ export async function startDiscordIngest(args:IngestArgs){
      for(const wait of pollDelays){
       await new Promise(resolve=>setTimeout(resolve,wait));
       finalStatus=await executeComposio(args.composioApiKey,"TIKTOK_FETCH_PUBLISH_STATUS",userId,{publish_id:publishId});
-      const state=String(finalStatus.status??finalStatus.data?.status??"").toUpperCase();
+      const state=String(finalStatus.status??finalStatus.data?.status??finalStatus.data?.data?.status??"").toUpperCase();
       if(state==="PUBLISH_COMPLETE"||state==="SUCCESS"||state==="COMPLETE")break;
       if(state==="FAILED"||state==="ERROR"){throw new Error("TikTok processing failed: "+String(finalStatus.fail_reason??finalStatus.data?.fail_reason??JSON.stringify(finalStatus)).slice(0,700));}
      }
-     const state=String(finalStatus?.status??finalStatus?.data?.status??"").toUpperCase();
+     const state=String(finalStatus?.status??finalStatus?.data?.status??finalStatus?.data?.data?.status??"").toUpperCase();
      const done=state==="PUBLISH_COMPLETE"||state==="SUCCESS"||state==="COMPLETE";
      if(done){
       const completedPlatforms=[...new Set([...(await args.prisma.auditEvent.findMany({where:{detail:{contains:jobId},outcome:"success"},select:{action:true}})).map((x:any)=>x.action==="instagram.reel.publish"?"meta":x.action==="tiktok.video.submit"?"tiktok":null).filter(Boolean),"tiktok"])];

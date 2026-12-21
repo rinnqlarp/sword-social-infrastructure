@@ -50,6 +50,13 @@ export async function startDiscordIngest(args:IngestArgs){
  client.once("ready",async()=>{
   args.logger.info({bot:client.user?.tag,channelId:args.channelId},"Discord intake connected");
   try{
+   const intakeChannel=await client.channels.fetch(args.channelId!);
+   if(intakeChannel?.isTextBased()&&"setName" in intakeChannel&&intakeChannel.name!=="development"){
+    await (intakeChannel as any).setName("development","Use this channel as the S.W.O.R.D. development workspace; channel ID and upload intake remain unchanged");
+    args.logger.info({channelId:args.channelId},"Renamed S.W.O.R.D. upload channel to #development; upload intake remains bound to the same channel ID");
+   }
+  }catch(error){args.logger.warn(error,"Could not rename the S.W.O.R.D. intake channel to #development; check Manage Channels permission");}
+  try{
    const commands=[
     new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
     new SlashCommandBuilder().setName("queue-clear").setDescription("Remove unwanted queued videos without affecting published records"),
@@ -145,7 +152,7 @@ export async function startDiscordIngest(args:IngestArgs){
     if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.editReply({content:"Only a server administrator can run this setup."});return;}
     const layout=[
      {name:"friday",legacyNames:["central command"],channels:["announcements","daily-briefing","system-status","agent-communications"]},
-     {name:"sword distribution",legacyNames:[],channels:["sword-uploads","rinqeu-uploads","tina-uploads","publishing-queue"]},
+     {name:"sword distribution",legacyNames:[],channels:["development","rinqeu-uploads","tina-uploads","publishing-queue"]},
      {name:"nidavellir",legacyNames:["friday creative"],channels:["nidavellir-command","content-ideas","video-production"],renames:{"friday-command":"nidavellir-command"}},
      {name:"archives",legacyNames:[],channels:["content-library","completed-uploads"]}
     ];
@@ -155,7 +162,7 @@ export async function startDiscordIngest(args:IngestArgs){
      if(category&&category.name!==group.name){await category.setName(group.name,"Rename creative workspace to Nidavellir");createdCategories.push(group.name+" (renamed)");}
      if(!category){category=await interaction.guild.channels.create({name:group.name,type:4,reason:"Create T.V.A. H.Q. channel layout"});createdCategories.push(group.name);}
      for(const name of group.channels){
-      const previousName=name==="nidavellir-command"?"friday-command":undefined;
+      const previousName=name==="nidavellir-command"?"friday-command":name==="development"?"sword-uploads":undefined;
       let found=interaction.guild.channels.cache.find(c=>c.type===0&&(c.name===name||(previousName&&c.name===previousName)));
       if(found){
        if(found.name!==name){await found.setName(name,"Rename Friday creative command channel to Nidavellir");renamedChannels.push(found.name+" → "+name);}

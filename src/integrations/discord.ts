@@ -253,7 +253,9 @@ export async function startDiscordIngest(args:IngestArgs){
      if(!Array.isArray(privacy)||!privacy.includes("SELF_ONLY"))throw new Error("TikTok did not confirm SELF_ONLY as an available privacy setting. No upload was sent.");
      const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEOS",job.originalFileName,mime,bytes);
      const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEOS",userId,{files_to_upload:[file],caption,publish:true,privacy_level:"SELF_ONLY"});
-     const uploadResult=result.results?.[0]??result.data?.results?.[0]??result.data?.data?.results?.[0];\n     if(uploadResult?.error)throw new Error("TikTok upload failed: "+String(uploadResult.error).slice(0,700));\n     const publishId=uploadResult?.publish_id??result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
+     const uploadResult=result.results?.[0]??result.data?.results?.[0]??result.data?.data?.results?.[0];
+     if(uploadResult?.error)throw new Error("TikTok upload failed: "+String(uploadResult.error).slice(0,700));
+     const publishId=uploadResult?.publish_id??result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
      if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
      await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
      const pollDelays=[5000,10000,20000];

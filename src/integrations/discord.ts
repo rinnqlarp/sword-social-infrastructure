@@ -255,6 +255,7 @@ export async function startDiscordIngest(args:IngestArgs){
      const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEO",userId,{file_to_upload:file,caption,publish:true,privacy_level:"SELF_ONLY"});
      const publishId=result.publish_id??result.data?.publish_id;
      if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
+     await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
      const pollDelays=[5000,10000,20000];
      let finalStatus:any=null;
      for(const wait of pollDelays){
@@ -271,12 +272,11 @@ export async function startDiscordIngest(args:IngestArgs){
       const allDone=selected.every((p:string)=>completedPlatforms.includes(p));
       await args.prisma.publishingJob.update({where:{id:jobId},data:{status:allDone?"published":"partial",error:null}});
       await args.prisma.auditEvent.create({data:{action:"tiktok.video.complete",provider:"TIKTOK",outcome:"success",detail:JSON.stringify({jobId,publishId,userId})}});
-      await interaction.editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId});return;
+      await (interaction as any).editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId});return;
      }
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"processing",error:null}});
-     await interaction.editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
-     await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
-     await interaction.editReply({content:"**TikTok accepted the private video submission.**\nPrivacy: **Only you (SELF_ONLY)**\nPublish ID: "+publishId+"\nS.W.O.R.D. will not retry automatically, to avoid duplicate posts. Check TikTok processing in the next step."});return;
+     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
+
     }
     if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Nothing has been published: social publishing integrations are not connected yet.",ephemeral:true});return;}
     if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\nQueue status: "+job.status+"\nApproved: "+(job.approved?"Yes":"No")+"\nCaption: "+(job.caption?"Saved":"Not added")+"\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}

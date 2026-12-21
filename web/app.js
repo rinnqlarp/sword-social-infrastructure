@@ -24,4 +24,5 @@ async function refreshIntake(){
   if(summary)summary.textContent='Connect the deployed S.W.O.R.D. backend to view incoming files.';
  }
 }
+document.getElementById('refresh-queue')?.addEventListener('click',refreshIntake);
 refreshIntake();setInterval(refreshIntake,15000);

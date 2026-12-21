@@ -102,14 +102,15 @@ export async function startDiscordIngest(args:IngestArgs){
     if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.reply({content:"Only a server administrator can run this setup.",ephemeral:true});return;}
     await interaction.deferReply({ephemeral:true});
     const layout=[
-     {name:"central command",channels:["announcements","system-status","agent-communications"]},
-     {name:"sword distribution",channels:["sword-uploads","rinqeu-uploads","tina-uploads","publishing-queue"]},
-     {name:"friday creative",channels:["friday-command","content-ideas","video-production"]},
-     {name:"archives",channels:["content-library","completed-uploads"]}
+     {name:"friday",legacyNames:["central command"],channels:["announcements","daily-briefing","system-status","agent-communications"]},
+     {name:"sword distribution",legacyNames:[],channels:["sword-uploads","rinqeu-uploads","tina-uploads","publishing-queue"]},
+     {name:"friday creative",legacyNames:[],channels:["friday-command","content-ideas","video-production"]},
+     {name:"archives",legacyNames:[],channels:["content-library","completed-uploads"]}
     ];
     const createdCategories:string[]=[];const createdChannels:string[]=[];const existing:string[]=[];
     for(const group of layout){
-     let category=interaction.guild.channels.cache.find(c=>c.type===0+4&&c.name===group.name);
+     let category=interaction.guild.channels.cache.find(c=>c.type===4&&(c.name===group.name||group.legacyNames.includes(c.name)));
+     if(category&&category.name!==group.name){await category.setName(group.name,"Rename T.V.A. H.Q. oversight category to Friday");createdCategories.push(group.name+" (renamed)");}
      if(!category){category=await interaction.guild.channels.create({name:group.name,type:4,reason:"Create T.V.A. H.Q. channel layout"});createdCategories.push(group.name);}
      for(const name of group.channels){
       const found=interaction.guild.channels.cache.find(c=>c.type===0&&c.name===name);

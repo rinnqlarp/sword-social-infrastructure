@@ -159,24 +159,47 @@ export async function startDiscordIngest(args:IngestArgs){
     const base="https://backend.composio.dev/api/v3.1";
     const headers={"x-api-key":args.composioApiKey,"Content-Type":"application/json"};
     const request=(url:string,init:RequestInit={})=>fetch(url,{...init,headers:{...headers,...(init.headers||{})},signal:AbortSignal.timeout(12000)});
+    const userId="sword:"+interaction.guildId+":"+interaction.user.id;
+    const accountQuery=new URLSearchParams();
+    accountQuery.append("user_ids",userId);
+    accountQuery.append("toolkit_slugs","instagram");
+    accountQuery.append("toolkit_slugs","tiktok");
+    accountQuery.append("toolkit_slugs","youtube");
+    accountQuery.set("limit","100");
+    const existingResponse=await request(base+"/connected_accounts?"+accountQuery.toString());
+    if(!existingResponse.ok){const detail=(await existingResponse.text()).slice(0,700);throw new Error("Composio saved-connection lookup failed ("+existingResponse.status+"): "+detail);}
+    const existingPayload=await existingResponse.json() as any;
+    const existingAccounts=Array.isArray(existingPayload.items)?existingPayload.items:[];
     const list=await request(base+"/auth_configs?toolkit_slug=instagram,tiktok,youtube&is_composio_managed=true&limit=200");
     if(!list.ok){const detail=(await list.text()).slice(0,700);throw new Error("Composio auth configuration lookup failed ("+list.status+"): "+detail);}
     const payload=await list.json() as any;
     const configs=Array.isArray(payload.items)?payload.items:[];
     const rows:string[]=[];
     for(const toolkit of ["instagram","tiktok","youtube"]){
+     const matching=existingAccounts.filter((x:any)=>String(x.toolkit?.slug??"").toLowerCase()===toolkit);
+     const active=matching.find((x:any)=>String(x.status??"").toUpperCase()==="ACTIVE"&&!x.is_disabled&&!x.isDisabled);
+     if(active){
+      const alias=active.alias?" ("+active.alias+")":"";
+      rows.push("• **"+toolkit.toUpperCase()+"** — already connected"+alias+". S.W.O.R.D. will reuse the saved connection; no login needed.");
+      continue;
+     }
+     const pending=matching.find((x:any)=>["INITIATED","INITIALIZING"].includes(String(x.status??"").toUpperCase()));
+     if(pending){
+      rows.push("• **"+toolkit.toUpperCase()+"** — sign-in is still pending. Finish the existing "+toolkit.toUpperCase()+" authorization tab; I haven't created another login link.");
+      continue;
+     }
      let auth=configs.find((x:any)=>x.toolkit?.slug?.toLowerCase()===toolkit&&x.status==="ENABLED"&&x.is_composio_managed!==false);
      if(!auth){
       const configured=await request(base+"/auth_configs",{method:"POST",body:JSON.stringify({toolkit:{slug:toolkit}})});
-      if(!configured.ok){const detail=(await configured.text()).slice(0,500);args.logger.error({toolkit,status:configured.status,detail},"Composio managed auth config creation failed");rows.push("• "+toolkit.toUpperCase()+": couldn't initialise its Composio sign-in ("+configured.status+").");continue;}
+      if(!configured.ok){const detail=(await configured.text()).slice(0,500);args.logger.error({toolkit,status:configured.status,detail},"Composio managed auth config creation failed");rows.push("• "+toolkit.toUpperCase()+": couldn't initialise sign-in ("+configured.status+").");continue;}
       const createdConfig=await configured.json() as any;
       auth=createdConfig.auth_config??createdConfig;
       if(!auth?.id){args.logger.error({toolkit,response:createdConfig},"Composio auth config response had no id");rows.push("• "+toolkit.toUpperCase()+": Composio did not return an auth configuration ID.");continue;}
      }
-     const linked=await request(base+"/connected_accounts/link",{method:"POST",body:JSON.stringify({auth_config_id:auth.id,user_id:"sword:"+interaction.guildId+":"+interaction.user.id})});
-     if(!linked.ok){const detail=(await linked.text()).slice(0,500);args.logger.error({toolkit,status:linked.status,detail},"Composio connection link creation failed");rows.push("• "+toolkit.toUpperCase()+": Composio rejected the sign-in request ("+linked.status+").");continue;}
+     const linked=await request(base+"/connected_accounts/link",{method:"POST",body:JSON.stringify({auth_config_id:auth.id,user_id:userId})});
+     if(!linked.ok){const detail=(await linked.text()).slice(0,500);args.logger.error({toolkit,status:linked.status,detail},"Composio connection link creation failed");rows.push("• "+toolkit.toUpperCase()+": sign-in request failed ("+linked.status+").");continue;}
      const result=await linked.json() as any;
-     if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — "+result.redirect_url);
+     if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — [Connect "+toolkit.charAt(0).toUpperCase()+toolkit.slice(1)+" account]("+result.redirect_url+")");
      else rows.push("• "+toolkit.toUpperCase()+": Composio returned no sign-in URL.");
     }
     const platformNames=["INSTAGRAM","TIKTOK","YOUTUBE"];

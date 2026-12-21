@@ -45,6 +45,8 @@ model AuditEvent {
 model PublishingJob {
   id               String   @id @default(cuid())
   source           String
+  ownerDiscordUserId String?
+  ownerGuildId      String?
   sourceMessageId  String   @unique
   sourceChannelId  String?
   originalFileName String

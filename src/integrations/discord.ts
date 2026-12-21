@@ -28,17 +28,37 @@ async function getSocialHealth(apiKey:string,userId:string):Promise<SocialHealth
   return {toolkit,status:active?"CONNECTED":pending?"PENDING":account?String(account.status??"NEEDS_ATTENTION").toUpperCase():"NOT_CONNECTED",alias:account?.alias,accountId:account?.id};
  });
 }
-function socialHealthEmbed(health:SocialHealth[],verified:boolean){
+function socialHealthEmbeds(health:SocialHealth[],verified:boolean){
  const all=health.every(item=>item.status==="CONNECTED");
- const embed=new EmbedBuilder().setColor(all?0x22c55e:0xf59e0b).setTitle(all?"All social accounts connected":"Social account connection status")
-  .setDescription(health.map(item=>{
-   const icon=item.status==="CONNECTED"?"[OK]":item.status==="PENDING"?"[WAIT]":"[NO]";
-   const label=item.status==="CONNECTED"?"Connected":item.status==="PENDING"?"Authorisation pending":item.status==="NOT_CONNECTED"?"Not connected":"Needs attention ("+item.status+")";
-   return icon+" **"+item.toolkit.toUpperCase()+"** - "+label+(item.alias?" | "+item.alias:"");
-  }).join("\n"))
-  .setFooter({text:verified?"Checked live against Composio - S.W.O.R.D.":"S.W.O.R.D. - Connection health"});
- return embed;
+ const brand:{[key:string]:{label:string;emoji:string;color:number;icon:string}}={
+  instagram:{label:"Instagram",emoji:"📸",color:0xe4405f,icon:"https://cdn.simpleicons.org/instagram/E4405F"},
+  tiktok:{label:"TikTok",emoji:"♪",color:0x25f4ee,icon:"https://cdn.simpleicons.org/tiktok/FFFFFF"},
+  youtube:{label:"YouTube",emoji:"▶",color:0xff0033,icon:"https://cdn.simpleicons.org/youtube/FF0033"}
+ };
+ const hero=new EmbedBuilder()
+  .setColor(all?0x22c55e:0xf59e0b)
+  .setTitle(all?"🎉 You're connected. Let's make something.":"Your social connection status")
+  .setDescription(all
+   ?"**All systems go!** Your creator accounts are linked to S.W.O.R.D. and ready for the next publishing setup step.\n\n✨ Three platforms. One command centre."
+   :"Here's the live connection check. Complete any outstanding sign-ins and refresh to update your status.")
+  .setFooter({text:verified?"LIVE CHECK • Composio connection status":"S.W.O.R.D. • Connection health"});
+ const cards=health.map(item=>{
+  const config=brand[item.toolkit]??{label:item.toolkit.toUpperCase(),emoji:"🔗",color:0x64748b,icon:""};
+  const connected=item.status==="CONNECTED";
+  const pending=item.status==="PENDING";
+  const title=connected?"CONNECTED":pending?"AUTHORIZATION PENDING":item.status==="NOT_CONNECTED"?"NOT CONNECTED":"NEEDS ATTENTION";
+  const embed=new EmbedBuilder().setColor(connected?0x22c55e:pending?0xf59e0b:0x64748b)
+   .setTitle((connected?"✅ ":"")+config.emoji+"  "+config.label+"  |  "+title)
+   .setDescription(connected
+    ?"Your account is securely linked.\n"+(item.alias?"**Account:** "+item.alias:"**S.W.O.R.D. connection active**")
+    :pending?"Finish the open sign-in window, then refresh this check.":"Reconnect this platform to enable S.W.O.R.D. access.")
+   .setFooter({text:"S.W.O.R.D. • "+(connected?"Connection verified":"Connection check")});
+  if(config.icon)embed.setAuthor({name:config.label,iconURL:config.icon});
+  return embed;
+ });
+ return [hero,...cards];
 }
+
 type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string};
 export async function startDiscordIngest(args:IngestArgs){
  if(!args.botToken||!args.channelId){args.logger.info("Discord intake disabled: bot token or channel ID not configured");return;}
@@ -112,7 +132,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
     const all=health.every(item=>item.status==="CONNECTED");
     const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
-    await interaction.editReply({content:all?"**Connection successful - Instagram, TikTok and YouTube are all connected to your Discord account.**":"Connection check complete. Finish any pending authorisations, then tap refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
+    await interaction.editReply({content:all?"**Connection successful - Instagram, TikTok and YouTube are all connected to your Discord account.**":"Connection check complete. Finish any pending authorisations, then tap refresh.",embeds:socialHealthEmbeds(health,true),components:[row]});
     return;
    }
    if(interaction.isButton()&&interaction.customId==="sword:clear-queue:confirm"){
@@ -198,7 +218,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
     const all=health.every(item=>item.status==="CONNECTED");
     const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
-    await interaction.editReply({content:all?"**Connection successful - Instagram, TikTok and YouTube are all connected.**":"Connection check complete. Finish any pending authorisations, then refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
+    await interaction.editReply({content:all?"**Connection successful - Instagram, TikTok and YouTube are all connected.**":"Connection check complete. Finish any pending authorisations, then refresh.",embeds:socialHealthEmbeds(health,true),components:[row]});
     return;
    }
    if(interaction.commandName==="connect-socials"){

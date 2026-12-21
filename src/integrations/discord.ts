@@ -92,8 +92,9 @@ export async function startDiscordIngest(args:IngestArgs){
    const commands=[
     new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
     new SlashCommandBuilder().setName("queue-clear").setDescription("Remove unwanted queued videos without affecting published records"),
-    new SlashCommandBuilder().setName("connect-socials").setDescription("Connect or reuse your saved Instagram, TikTok and YouTube accounts"),\n    new SlashCommandBuilder().setName("social-status").setDescription("Check whether your Instagram, TikTok and YouTube accounts are connected"),
-    new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),\n    new SlashCommandBuilder().setName("social-status").setDescription("Check your connected social accounts"),
+    new SlashCommandBuilder().setName("connect-socials").setDescription("Connect or reuse your saved Instagram, TikTok and YouTube accounts"),
+    new SlashCommandBuilder().setName("social-status").setDescription("Check whether your Instagram, TikTok and YouTube accounts are connected"),
+    new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),
     new SlashCommandBuilder().setName("tva-setup").setDescription("Create the T.V.A. H.Q. channel layout without deleting existing content"),
     new SlashCommandBuilder().setName("sword-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
    ].map(x=>x.toJSON());

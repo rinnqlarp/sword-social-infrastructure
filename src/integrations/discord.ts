@@ -98,9 +98,9 @@ export async function startDiscordIngest(args:IngestArgs){
    if(!interaction.isChatInputCommand())return;
    if(interaction.commandName==="tva-setup"){
     if(!interaction.inGuild()||!interaction.guild){await interaction.reply({content:"Run this command inside T.V.A. H.Q.",ephemeral:true});return;}
-    const member=await interaction.guild.members.fetch(interaction.user.id);
-    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.reply({content:"Only a server administrator can run this setup.",ephemeral:true});return;}
     await interaction.deferReply({ephemeral:true});
+    const member=await interaction.guild.members.fetch(interaction.user.id);
+    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.editReply({content:"Only a server administrator can run this setup."});return;}
     const layout=[
      {name:"friday",legacyNames:["central command"],channels:["announcements","daily-briefing","system-status","agent-communications"]},
      {name:"sword distribution",legacyNames:[],channels:["sword-uploads","rinqeu-uploads","tina-uploads","publishing-queue"]},

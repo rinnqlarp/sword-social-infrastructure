@@ -17,6 +17,8 @@ async function refreshIntake(){
   drive.style.color=status.sources?.googleDrive?.configured?'var(--green)':'var(--muted)';
   const queued=jobs.filter(j=>j.status==='queued').length;
   summary.textContent=jobs.length?jobs.length+' file(s) received · '+queued+' awaiting publishing':'No files received yet. Upload a video in the configured Discord channel.';
+  const list=document.getElementById('queue-list');
+  if(list){const esc=v=>String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));list.innerHTML=jobs.length?jobs.map(j=>'<div class=\"queue-row\" style=\"display:flex;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)\"><div><b>'+esc(j.originalFileName)+'</b><p>'+new Date(j.createdAt).toLocaleString()+' · '+(Number(j.fileSize)/1048576).toFixed(1)+' MB</p></div><span class=\"tag\">'+esc(j.status).toUpperCase()+'</span></div>').join(''):'<div><b>Queue is empty</b><p>Upload a video in #sword-uploads to add your first item.</p></div>';}
  }catch{
   if(discord)discord.textContent='CLOUD SERVICE OFFLINE';
   if(summary)summary.textContent='Connect the deployed S.W.O.R.D. backend to view incoming files.';

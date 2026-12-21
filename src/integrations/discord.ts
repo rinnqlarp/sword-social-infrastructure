@@ -212,7 +212,15 @@ export async function startDiscordIngest(args:IngestArgs){
     ]:[];
     await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. publishing queue").setDescription(description).setFooter({text:"Controls apply to the newest video. Approval and scheduling do not publish automatically."})],components});return;
    }
-  }catch(error){args.logger.error(error,"S.W.O.R.D. interaction failed");if(interaction.isRepliable()&&!interaction.replied&&!interaction.deferred)await interaction.reply({content:"S.W.O.R.D. couldn't complete that action. Please try again.",ephemeral:true}).catch(()=>{});}
+  }catch(error){
+   args.logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:undefined,userId:interaction.user?.id},"S.W.O.R.D. interaction failed");
+   if(interaction.isRepliable()){
+    const message="S.W.O.R.D. couldn't complete that action: "+(error instanceof Error?error.message:"Unexpected error").slice(0,1200);
+    if(interaction.deferred)await interaction.editReply({content:message}).catch(e=>args.logger.error(e,"Could not edit deferred Discord interaction"));
+    else if(interaction.replied)await interaction.followUp({content:message,ephemeral:true}).catch(()=>{});
+    else await interaction.reply({content:message,ephemeral:true}).catch(()=>{});
+   }
+  }
  });
  await client.login(args.botToken);
 }

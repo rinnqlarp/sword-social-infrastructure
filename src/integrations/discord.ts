@@ -32,7 +32,7 @@ export async function startDiscordIngest(args:IngestArgs){
     if(!response.ok||!response.body)throw new Error("Could not download Discord attachment");
     await pipeline(Readable.fromWeb(response.body as any),createWriteStream(tempPath,{flags:"wx"}));
     await rename(tempPath,finalPath);
-    await args.prisma.publishingJob.create({data:{source:"discord",sourceMessageId:message.id,sourceChannelId:message.channelId,originalFileName:original,storedFileName,mimeType:attachment.contentType||"application/octet-stream",fileSize:attachment.size,status:"queued"}});
+    await args.prisma.publishingJob.create({data:{source:"discord",ownerDiscordUserId:message.author.id,ownerGuildId:message.guildId??null,sourceMessageId:message.id,sourceChannelId:message.channelId,originalFileName:original,storedFileName,mimeType:attachment.contentType||"application/octet-stream",fileSize:attachment.size,status:"queued"}});
     const job=await args.prisma.publishingJob.findUnique({where:{sourceMessageId:message.id}});
     const controls=[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+job.id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+job.id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+job.id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
@@ -128,13 +128,13 @@ export async function startDiscordIngest(args:IngestArgs){
     for(const toolkit of ["instagram","tiktok","youtube"]){
      const auth=configs.find((x:any)=>x.toolkit?.slug?.toLowerCase()===toolkit&&x.status==="ENABLED");
      if(!auth){rows.push("• "+toolkit+": no enabled managed auth configuration found in this Composio project.");continue;}
-     const created=await fetch(base+"/connected_accounts/link",{method:"POST",headers,body:JSON.stringify({auth_config_id:auth.id,user_id:"discord:"+interaction.user.id,alias:"S.W.O.R.D. "+toolkit,callback_url:args.appBaseUrl+"/?composio=connected"})});
+     const created=await fetch(base+"/connected_accounts/link",{method:"POST",headers,body:JSON.stringify({auth_config_id:auth.id,user_id:"sword:"+interaction.guildId+":"+interaction.user.id,alias:"S.W.O.R.D. "+toolkit,callback_url:args.appBaseUrl+"/?composio=connected"})});
      if(!created.ok){const detail=await created.text();args.logger.error({toolkit,status:created.status,detail:detail.slice(0,500)},"Composio connection link creation failed");rows.push("• "+toolkit+": link creation failed ("+created.status+").");continue;}
      const result=await created.json() as any;
      if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — [Sign in and authorise]("+result.redirect_url+")");
      else rows.push("• "+toolkit+": Composio did not return a sign-in link.");
     }
-    await interaction.editReply({content:"**S.W.O.R.D. social account connections**\\n\\n"+rows.join("\\n")+"\\n\\nOpen each sign-in link and approve the requested permissions. This connects accounts to your S.W.O.R.D. Composio project; it does not publish anything yet."});
+    await interaction.editReply({content:"**S.W.O.R.D. social account connections**\\n\\nThese connections are private to your Discord identity in this server. Tina can run this same command from her own Discord account later; her connections will be stored separately from yours.\\n\\n"+rows.join("\\n")+"\\n\\nOpen each sign-in link and approve the requested permissions. This connects accounts to your S.W.O.R.D. Composio project; it does not publish anything yet."});
     return;
    }
    if(interaction.commandName==="tva-setup"){

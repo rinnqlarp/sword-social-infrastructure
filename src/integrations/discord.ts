@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,Partials,REST,Routes,SlashCommandBuilder,EmbedBuilder} from "discord.js";
+import {Client,GatewayIntentBits,Partials,REST,Routes,SlashCommandBuilder,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle} from "discord.js";
 import {createWriteStream} from "node:fs";
 import {mkdir,rename,unlink} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
@@ -33,7 +33,13 @@ export async function startDiscordIngest(args:IngestArgs){
     await pipeline(Readable.fromWeb(response.body as any),createWriteStream(tempPath,{flags:"wx"}));
     await rename(tempPath,finalPath);
     await args.prisma.publishingJob.create({data:{source:"discord",sourceMessageId:message.id,sourceChannelId:message.channelId,originalFileName:original,storedFileName,mimeType:attachment.contentType||"application/octet-stream",fileSize:attachment.size,status:"queued"}});
-    await message.reply("S.W.O.R.D. received **"+original+"** and added it to the publishing queue. It has not been published yet.");
+    const job=await args.prisma.publishingJob.findUnique({where:{sourceMessageId:message.id}});
+    const controls=[
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+job.id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+job.id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+job.id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
+     new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+job.id).setPlaceholder("Choose Instagram, TikTok or YouTube").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Primary))
+    ];
+    await message.reply({content:"S.W.O.R.D. received **"+original+"** and added it to your publishing queue. Would you like me to generate a caption?",components:controls});
    }catch(error){
     await unlink(tempPath).catch(()=>{});
     args.logger.error(error,"Discord media intake failed");
@@ -55,24 +61,58 @@ export async function startDiscordIngest(args:IngestArgs){
   }catch(error){args.logger.error(error,"Could not register S.W.O.R.D. slash commands");}
  });
  client.on("interactionCreate",async interaction=>{
-  if(!interaction.isChatInputCommand())return;
   try{
+   if(interaction.isButton()&&interaction.customId.startsWith("sword:")){
+    const [,action,jobId]=interaction.customId.split(":");
+    const job=await args.prisma.publishingJob.findUnique({where:{id:jobId}});
+    if(!job){await interaction.reply({content:"I couldn't find that queued video. Run /queue to refresh.",ephemeral:true});return;}
+    if(action==="generate"){await interaction.reply({content:"AI caption generation is not connected yet. You can use Edit caption to write and save one manually.",ephemeral:true});return;}
+    if(action==="edit"){
+     const modal=new ModalBuilder().setCustomId("sword:caption:"+jobId).setTitle("Edit caption");
+     modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("caption").setLabel("Write your caption").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(2200).setValue(job.caption??"")));
+     await interaction.showModal(modal);return;
+    }
+    if(action==="schedule"){
+     const modal=new ModalBuilder().setCustomId("sword:time:"+jobId).setTitle("Schedule publication (UTC)");
+     modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("when").setLabel("YYYY-MM-DD HH:mm (UTC)").setPlaceholder("2026-12-22 18:30").setStyle(TextInputStyle.Short).setRequired(true)));
+     await interaction.showModal(modal);return;
+    }
+    if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Nothing has been published: social publishing integrations are not connected yet.",ephemeral:true});return;}
+    if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\\nQueue status: "+job.status+"\\nApproved: "+(job.approved?"Yes":"No")+"\\nCaption: "+(job.caption?"Saved":"Not added")+"\\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}
+   }
+   if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("sword:platforms:")){
+    const jobId=interaction.customId.split(":")[2];await args.prisma.publishingJob.update({where:{id:jobId},data:{targetPlatforms:JSON.stringify(interaction.values)}});
+    await interaction.reply({content:"Destinations saved: "+interaction.values.map(v=>v==="meta"?"Instagram":v==="tiktok"?"TikTok":"YouTube").join(", ")+". This does not publish the video.",ephemeral:true});return;
+   }
+   if(interaction.isModalSubmit()&&interaction.customId.startsWith("sword:caption:")){
+    const jobId=interaction.customId.split(":")[2];const caption=interaction.fields.getTextInputValue("caption");
+    await args.prisma.publishingJob.update({where:{id:jobId},data:{caption}});await interaction.reply({content:"Caption saved to your publishing queue.",ephemeral:true});return;
+   }
+   if(interaction.isModalSubmit()&&interaction.customId.startsWith("sword:time:")){
+    const jobId=interaction.customId.split(":")[2];const raw=interaction.fields.getTextInputValue("when").trim();
+    if(!/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$/.test(raw)){await interaction.reply({content:"Use YYYY-MM-DD HH:mm in UTC, for example 2026-12-22 18:30.",ephemeral:true});return;}
+    const date=new Date(raw.replace(" ","T")+":00Z");if(Number.isNaN(date.getTime())||date.getTime()<=Date.now()){await interaction.reply({content:"Please enter a valid future UTC date and time.",ephemeral:true});return;}
+    await args.prisma.publishingJob.update({where:{id:jobId},data:{scheduledAt:date}});await interaction.reply({content:"Schedule saved for "+date.toISOString()+". Automatic posting is not active until platform publishing is connected.",ephemeral:true});return;
+   }
+   if(!interaction.isChatInputCommand())return;
    if(interaction.commandName==="sword-help"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. command centre").setDescription("Upload MP4, MOV, M4V or WEBM videos directly into the configured upload channel. S.W.O.R.D. will save them to the publishing queue.").addFields({name:"/queue",value:"Show your latest received videos."},{name:"/sword-status",value:"Check intake and queue status."},{name:"Important",value:"Uploads are queued only. Social publishing and scheduling are not enabled yet."})]});
-    return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. command centre").setDescription("Upload a video in this channel to receive interactive controls for caption, platform selection, scheduling, approval and activity.").addFields({name:"/queue",value:"Show queued videos and controls."},{name:"/sword-status",value:"Check intake and queue status."},{name:"Limitations",value:"AI caption generation and actual social publishing are not connected yet. Scheduling and approval are saved only."})]});return;
    }
    if(interaction.commandName==="sword-status"){
-    const count=await args.prisma.publishingJob.count();
-    const queued=await args.prisma.publishingJob.count({where:{status:"queued"}});
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. status").addFields({name:"Discord intake",value:"Connected",inline:true},{name:"Total videos",value:String(count),inline:true},{name:"Awaiting publishing",value:String(queued),inline:true}).setFooter({text:"Publishing is not enabled yet."})]});
-    return;
+    const count=await args.prisma.publishingJob.count();const queued=await args.prisma.publishingJob.count({where:{status:"queued"}});
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. status").addFields({name:"Discord intake",value:"Connected",inline:true},{name:"Total videos",value:String(count),inline:true},{name:"Awaiting publishing",value:String(queued),inline:true}).setFooter({text:"Social publishing is not connected yet."})]});return;
    }
    if(interaction.commandName==="queue"){
-    const jobs=await args.prisma.publishingJob.findMany({orderBy:{createdAt:"desc"},take:10,select:{originalFileName:true,fileSize:true,status:true,createdAt:true}});
-    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** · "+j.status+" · "+(j.fileSize/1048576).toFixed(1)+" MB · <t:"+Math.floor(new Date(j.createdAt).getTime()/1000)+":R>").join("\\n"):"No videos have been queued yet. Upload a video into this channel.";
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. publishing queue").setDescription(description).setFooter({text:"Received videos are queued, not published."})]});
+    const jobs=await args.prisma.publishingJob.findMany({orderBy:{createdAt:"desc"},take:10});
+    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** · "+j.status+" · "+(j.fileSize/1048576).toFixed(1)+" MB"+(j.caption?"\\nCaption: saved":"\\nCaption: not added")+(j.approved?"\\nApproved":"")+(j.scheduledAt?"\\nScheduled: "+new Date(j.scheduledAt).toISOString():"")).join("\\n\\n"):"No videos have been queued yet. Upload a video into this channel.";
+    const components=jobs.length?[
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+jobs[0].id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+jobs[0].id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+jobs[0].id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
+     new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+jobs[0].id).setPlaceholder("Choose platforms for newest video").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+jobs[0].id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:analytics:"+jobs[0].id).setLabel("View analytics").setStyle(ButtonStyle.Primary))
+    ]:[];
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. publishing queue").setDescription(description).setFooter({text:"Controls apply to the newest video. Approval and scheduling do not publish automatically."})],components});return;
    }
-  }catch(error){args.logger.error(error,"S.W.O.R.D. command failed");if(interaction.isRepliable())await interaction.reply({content:"S.W.O.R.D. couldn't load that information. Please try again shortly.",ephemeral:true}).catch(()=>{});}
+  }catch(error){args.logger.error(error,"S.W.O.R.D. interaction failed");if(interaction.isRepliable()&&!interaction.replied&&!interaction.deferred)await interaction.reply({content:"S.W.O.R.D. couldn't complete that action. Please try again.",ephemeral:true}).catch(()=>{});}
  });
  await client.login(args.botToken);
 }

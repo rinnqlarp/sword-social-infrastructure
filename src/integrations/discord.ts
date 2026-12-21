@@ -104,25 +104,31 @@ export async function startDiscordIngest(args:IngestArgs){
     const layout=[
      {name:"friday",legacyNames:["central command"],channels:["announcements","daily-briefing","system-status","agent-communications"]},
      {name:"sword distribution",legacyNames:[],channels:["sword-uploads","rinqeu-uploads","tina-uploads","publishing-queue"]},
-     {name:"friday creative",legacyNames:[],channels:["friday-command","content-ideas","video-production"]},
+     {name:"nidavellir",legacyNames:["friday creative"],channels:["nidavellir-command","content-ideas","video-production"],renames:{"friday-command":"nidavellir-command"}},
      {name:"archives",legacyNames:[],channels:["content-library","completed-uploads"]}
     ];
-    const createdCategories:string[]=[];const createdChannels:string[]=[];const existing:string[]=[];
+    const createdCategories:string[]=[];const createdChannels:string[]=[];const renamedChannels:string[]=[];const existing:string[]=[];
     for(const group of layout){
      let category=interaction.guild.channels.cache.find(c=>c.type===4&&(c.name===group.name||group.legacyNames.includes(c.name)));
-     if(category&&category.name!==group.name){await category.setName(group.name,"Rename T.V.A. H.Q. oversight category to Friday");createdCategories.push(group.name+" (renamed)");}
+     if(category&&category.name!==group.name){await category.setName(group.name,"Rename creative workspace to Nidavellir");createdCategories.push(group.name+" (renamed)");}
      if(!category){category=await interaction.guild.channels.create({name:group.name,type:4,reason:"Create T.V.A. H.Q. channel layout"});createdCategories.push(group.name);}
      for(const name of group.channels){
-      const found=interaction.guild.channels.cache.find(c=>c.type===0&&c.name===name);
-      if(found){existing.push(name);continue;}
+      const previousName=group.renames?Object.keys(group.renames).find(oldName=>group.renames![oldName]===name):undefined;
+      let found=interaction.guild.channels.cache.find(c=>c.type===0&&(c.name===name||(previousName&&c.name===previousName)));
+      if(found){
+       if(found.name!==name){await found.setName(name,"Rename Friday creative command channel to Nidavellir");renamedChannels.push(found.name+" → "+name);}
+       if(found.parentId!==category.id)await found.setParent(category.id,{reason:"Move creative workspace channel into Nidavellir"});
+       existing.push(name);continue;
+      }
       await interaction.guild.channels.create({name,type:0,parent:category.id,reason:"Create T.V.A. H.Q. channel layout"});
       createdChannels.push(name);
      }
     }
     await interaction.editReply({content:"T.V.A. H.Q. setup finished.\\n\\nCategories created: "+(createdCategories.join(", ")||"none")+
      "\\nChannels created: "+(createdChannels.join(", ")||"none")+
-     "\\nAlready present (left untouched): "+(existing.join(", ")||"none")+
-     "\\n\\nNo existing channels, messages or roles were deleted or renamed. Existing S.W.O.R.D. intake configuration was not changed. Note: the new upload channels are created, but S.W.O.R.D. currently watches only its configured intake channel; routing uploads from the new channels requires a separate follow-up change."});
+     "\\nChannels renamed: "+(renamedChannels.join(", ")||"none")+
+     "\\nExisting channels kept: "+(existing.join(", ")||"none")+
+     "\\n\\nThe former Friday creative category is now Nidavellir. Its command channel is now #nidavellir-command; content-ideas and video-production are retained and placed under Nidavellir. No messages or roles were deleted. S.W.O.R.D. upload intake settings were not changed."});
     return;
    }
    if(interaction.commandName==="sword-help"){

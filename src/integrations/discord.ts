@@ -222,7 +222,10 @@ export async function startDiscordIngest(args:IngestArgs){
      const selected=JSON.parse(job.targetPlatforms||"[]") as string[];
      const provider=action==="publish-instagram"?"meta":"tiktok";
      if(!selected.includes(provider)){await interaction.reply({content:"Select "+(provider==="meta"?"Instagram":"TikTok")+" in the platform selector before publishing.",ephemeral:true});return;}
-     if(job.status==="published"||job.status==="processing"){await interaction.reply({content:"This job is already marked "+job.status+". I won't risk sending a duplicate post.",ephemeral:true});return;}
+     const actionName=provider==="meta"?"instagram.reel.publish":"tiktok.video.submit";
+     const prior=await args.prisma.auditEvent.findFirst({where:{action:actionName,detail:{contains:jobId},outcome:"success"}});
+     if(prior){await interaction.reply({content:"S.W.O.R.D. has already recorded a submission for this platform and video. I won't send a duplicate.",ephemeral:true});return;}
+     if(job.status==="processing"){await interaction.reply({content:"This video is already processing on a platform. Wait for its result before starting another upload.",ephemeral:true});return;}
      await interaction.deferReply({ephemeral:true});
      const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
      const bytes=await readFile(join(args.storageDir,job.storedFileName));
@@ -239,7 +242,9 @@ export async function startDiscordIngest(args:IngestArgs){
       const published=await executeComposio(args.composioApiKey,"INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH",userId,{ig_user_id:String(igUserId),creation_id:String(creationId),max_wait_seconds:300,poll_interval_seconds:5});
       const mediaId=published.id??published.data?.id;
       if(!mediaId)throw new Error("Instagram did not confirm a published media ID: "+JSON.stringify(published).slice(0,700));
-      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"published",error:null}});
+      const completedPlatforms=[...new Set([...(await args.prisma.auditEvent.findMany({where:{detail:{contains:jobId},outcome:"success"},select:{action:true}})).map((x:any)=>x.action==="instagram.reel.publish"?"meta":x.action==="tiktok.video.submit"?"tiktok":null).filter(Boolean),provider])];
+      const allDone=selected.every((p:string)=>completedPlatforms.includes(p));
+      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:allDone?"published":"partial",error:null}});
       await args.prisma.auditEvent.create({data:{action:"instagram.reel.publish",provider:"META",outcome:"success",detail:JSON.stringify({jobId,mediaId,userId})}});
       await interaction.editReply({content:"**Instagram Reel published successfully.**\nMedia ID: "+mediaId+"\n[Open Instagram](https://www.instagram.com/)"});return;
      }
@@ -250,7 +255,26 @@ export async function startDiscordIngest(args:IngestArgs){
      const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEO",userId,{file_to_upload:file,caption,publish:true,privacy_level:"SELF_ONLY"});
      const publishId=result.publish_id??result.data?.publish_id;
      if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
+     const pollDelays=[5000,10000,20000];
+     let finalStatus:any=null;
+     for(const wait of pollDelays){
+      await new Promise(resolve=>setTimeout(resolve,wait));
+      finalStatus=await executeComposio(args.composioApiKey,"TIKTOK_FETCH_PUBLISH_STATUS",userId,{publish_id:publishId});
+      const state=String(finalStatus.status??finalStatus.data?.status??"").toUpperCase();
+      if(state==="PUBLISH_COMPLETE"||state==="SUCCESS"||state==="COMPLETE")break;
+      if(state==="FAILED"||state==="ERROR"){throw new Error("TikTok processing failed: "+String(finalStatus.fail_reason??finalStatus.data?.fail_reason??JSON.stringify(finalStatus)).slice(0,700));}
+     }
+     const state=String(finalStatus?.status??finalStatus?.data?.status??"").toUpperCase();
+     const done=state==="PUBLISH_COMPLETE"||state==="SUCCESS"||state==="COMPLETE";
+     if(done){
+      const completedPlatforms=[...new Set([...(await args.prisma.auditEvent.findMany({where:{detail:{contains:jobId},outcome:"success"},select:{action:true}})).map((x:any)=>x.action==="instagram.reel.publish"?"meta":x.action==="tiktok.video.submit"?"tiktok":null).filter(Boolean),"tiktok"])];
+      const allDone=selected.every((p:string)=>completedPlatforms.includes(p));
+      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:allDone?"published":"partial",error:null}});
+      await args.prisma.auditEvent.create({data:{action:"tiktok.video.complete",provider:"TIKTOK",outcome:"success",detail:JSON.stringify({jobId,publishId,userId})}});
+      await interaction.editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId});return;
+     }
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"processing",error:null}});
+     await interaction.editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
      await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"SELF_ONLY",userId})}});
      await interaction.editReply({content:"**TikTok accepted the private video submission.**\nPrivacy: **Only you (SELF_ONLY)**\nPublish ID: "+publishId+"\nS.W.O.R.D. will not retry automatically, to avoid duplicate posts. Check TikTok processing in the next step."});return;
     }

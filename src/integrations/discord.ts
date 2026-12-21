@@ -133,7 +133,7 @@ export async function startDiscordIngest(args:IngestArgs){
      await interaction.editReply({content:"**YouTube upload complete.**\nPrivacy requested: **Private**\n[Open video](https://youtu.be/"+videoId+")\n[Check privacy in YouTube Studio](https://studio.youtube.com/video/"+videoId+"/edit)"});return;
     }
     if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Nothing has been published: social publishing integrations are not connected yet.",ephemeral:true});return;}
-    if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\\nQueue status: "+job.status+"\\nApproved: "+(job.approved?"Yes":"No")+"\\nCaption: "+(job.caption?"Saved":"Not added")+"\\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}
+    if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\nQueue status: "+job.status+"\nApproved: "+(job.approved?"Yes":"No")+"\nCaption: "+(job.caption?"Saved":"Not added")+"\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}
    }
    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("sword:platforms:")){
     const jobId=interaction.customId.split(":")[2];await args.prisma.publishingJob.update({where:{id:jobId},data:{targetPlatforms:JSON.stringify(interaction.values)}});
@@ -192,7 +192,7 @@ export async function startDiscordIngest(args:IngestArgs){
      .addFields(fields)
      .addFields(
       {name:"Your account is private",value:"These connections belong to your Discord account in this server. Tina should run **/connect-socials** while signed into her own Discord account. Her Instagram, TikTok and YouTube connections will be kept separate from yours.",inline:false},
-      {name:"What to do",value:"1. Open each platform link.\\n2. Sign in to the correct creator account.\\n3. Approve the requested permissions.\\n4. Return to Discord.\\n\\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
+      {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord.\n\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
      )
      .setFooter({text:"S.W.O.R.D. • Social account setup"});
     await interaction.editReply({content:"",embeds:[embed]});
@@ -226,11 +226,11 @@ export async function startDiscordIngest(args:IngestArgs){
       createdChannels.push(name);
      }
     }
-    await interaction.editReply({content:"T.V.A. H.Q. setup finished.\\n\\nCategories created: "+(createdCategories.join(", ")||"none")+
-     "\\nChannels created: "+(createdChannels.join(", ")||"none")+
-     "\\nChannels renamed: "+(renamedChannels.join(", ")||"none")+
-     "\\nExisting channels kept: "+(existing.join(", ")||"none")+
-     "\\n\\nThe former Friday creative category is now Nidavellir. Its command channel is now #nidavellir-command; content-ideas and video-production are retained and placed under Nidavellir. No messages or roles were deleted. S.W.O.R.D. upload intake settings were not changed."});
+    await interaction.editReply({content:"T.V.A. H.Q. setup finished.\n\nCategories created: "+(createdCategories.join(", ")||"none")+
+     "\nChannels created: "+(createdChannels.join(", ")||"none")+
+     "\nChannels renamed: "+(renamedChannels.join(", ")||"none")+
+     "\nExisting channels kept: "+(existing.join(", ")||"none")+
+     "\n\nThe former Friday creative category is now Nidavellir. Its command channel is now #nidavellir-command; content-ideas and video-production are retained and placed under Nidavellir. No messages or roles were deleted. S.W.O.R.D. upload intake settings were not changed."});
     return;
    }
    if(interaction.commandName==="sword-help"){
@@ -251,7 +251,7 @@ export async function startDiscordIngest(args:IngestArgs){
    }
    if(interaction.commandName==="queue"){
     const jobs=await args.prisma.publishingJob.findMany({orderBy:{createdAt:"desc"},take:10});
-    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** · "+j.status+" · "+(j.fileSize/1048576).toFixed(1)+" MB"+(j.caption?"\\nCaption: saved":"\\nCaption: not added")+(j.approved?"\\nApproved":"")+(j.scheduledAt?"\\nScheduled: "+new Date(j.scheduledAt).toISOString():"")).join("\\n\\n"):"No videos have been queued yet. Upload a video into this channel.";
+    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** · "+j.status+" · "+(j.fileSize/1048576).toFixed(1)+" MB"+(j.caption?"\nCaption: saved":"\nCaption: not added")+(j.approved?"\nApproved":"")+(j.scheduledAt?"\nScheduled: "+new Date(j.scheduledAt).toISOString():"")).join("\n\n"):"No videos have been queued yet. Upload a video into this channel.";
     const components=jobs.length?[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+jobs[0].id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+jobs[0].id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+jobs[0].id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+jobs[0].id).setPlaceholder("Choose platforms for newest video").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),

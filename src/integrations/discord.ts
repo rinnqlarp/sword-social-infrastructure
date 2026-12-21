@@ -273,23 +273,28 @@ export async function startDiscordIngest(args:IngestArgs){
      else rows.push("- "+toolkit.toUpperCase()+": Composio returned no sign-in URL.");
     }
     const platformNames=["INSTAGRAM","TIKTOK","YOUTUBE"];
-    const fields=platformNames.map(name=>{
-     const line=rows.find(row=>row.includes("**"+name+"**"));
+    const platforms=[
+     {key:"INSTAGRAM",label:"Instagram",icon:"https://cdn.simpleicons.org/instagram/E4405F",color:0xe4405f,mark:"📸"},
+     {key:"TIKTOK",label:"TikTok",icon:"https://cdn.simpleicons.org/tiktok/FFFFFF",color:0x25f4ee,mark:"♪"},
+     {key:"YOUTUBE",label:"YouTube",icon:"https://cdn.simpleicons.org/youtube/FF0033",color:0xff0033,mark:"▶"}
+    ];
+    const platformEmbeds=platforms.map(platform=>{
+     const line=rows.find(row=>row.includes("**"+platform.key+"**"));
      const url=line?.match(/https?:\/\/\S+/)?.[0];
-     return {name,value:url?"[Connect "+name.charAt(0)+name.slice(1).toLowerCase()+" account]("+url+")":(line?.replace(/\\*/g,"")??"Sign-in link unavailable."),inline:false};
+     const detail=url?"[Connect "+platform.label+" account]("+url+")":(line?.replace(/\*/g,"")??"Sign-in link unavailable.");
+     return new EmbedBuilder().setColor(platform.color).setAuthor({name:platform.label,iconURL:platform.icon}).setTitle(platform.mark+"  "+platform.label).setDescription(detail).setFooter({text:"S.W.O.R.D. • Secure platform connection"});
     });
     const embed=new EmbedBuilder()
      .setColor(0x22c55e)
      .setTitle("Connect your social accounts")
-     .setDescription("Use the links below to securely connect your own creator accounts. Each link opens the platform's sign-in and permission screen.")
-     .addFields(fields)
+     .setDescription("Choose the platform card below to connect your creator account. Each link opens that platform's own sign-in and permission screen.")
      .addFields(
-      {name:"Your account is private",value:"These connections belong to your Discord account in this server. Tina should run **/connect-socials** while signed into her own Discord account. Her Instagram, TikTok and YouTube connections will be kept separate from yours.",inline:false},
-      {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord.\n\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
+      {name:"🔐 Connections are tied to your Discord user",value:"This is about **who owns the S.W.O.R.D. connection**, not whether your Instagram, TikTok or YouTube profile is private. Your social profiles can remain public. Tina should run **/connect-socials** from her own Discord account so her connections stay separate from yours.",inline:false},
+      {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord and verify.\n\n**Note:** Connecting accounts does not itself enable publishing or scheduling; those require separate permission and capability checks.",inline:false}
      )
-     .setFooter({text:"S.W.O.R.D. - Social account setup"});
+     .setFooter({text:"S.W.O.R.D. • Social account setup"});
     const verifyRow=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("I have connected - verify accounts").setStyle(ButtonStyle.Success));
-    await interaction.editReply({content:"",embeds:[embed],components:[verifyRow]});
+    await interaction.editReply({content:"",embeds:[embed,...platformEmbeds],components:[verifyRow]});
     return;
    }
    if(interaction.commandName==="tva-setup"){

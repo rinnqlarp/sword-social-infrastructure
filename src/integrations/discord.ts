@@ -151,7 +151,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const platformNames=["INSTAGRAM","TIKTOK","YOUTUBE"];
     const fields=platformNames.map(name=>{
      const line=rows.find(row=>row.includes("**"+name+"**"));
-     const url=line?.match(/https?:\\/\\/[^\\s]+/)?.[0];
+     const url=line?.match(/https?:\/\/\S+/)?.[0];
      return {name,value:url?"[Connect "+name.charAt(0)+name.slice(1).toLowerCase()+" account]("+url+")":(line?.replace(/\\*/g,"")??"Sign-in link unavailable."),inline:false};
     });
     const embed=new EmbedBuilder()

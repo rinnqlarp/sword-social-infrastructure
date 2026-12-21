@@ -29,3 +29,5 @@ services:
         sync: false
       - key: DISCORD_INGEST_CHANNEL_ID
         sync: false
+      - key: COMPOSIO_API_KEY
+        sync: false

@@ -128,11 +128,11 @@ export async function startDiscordIngest(args:IngestArgs){
      if(category&&category.name!==group.name){await category.setName(group.name,"Rename creative workspace to Nidavellir");createdCategories.push(group.name+" (renamed)");}
      if(!category){category=await interaction.guild.channels.create({name:group.name,type:4,reason:"Create T.V.A. H.Q. channel layout"});createdCategories.push(group.name);}
      for(const name of group.channels){
-      const previousName=group.renames?Object.keys(group.renames).find(oldName=>group.renames![oldName]===name):undefined;
+      const previousName=name==="nidavellir-command"?"friday-command":undefined;
       let found=interaction.guild.channels.cache.find(c=>c.type===0&&(c.name===name||(previousName&&c.name===previousName)));
       if(found){
        if(found.name!==name){await found.setName(name,"Rename Friday creative command channel to Nidavellir");renamedChannels.push(found.name+" → "+name);}
-       if(found.parentId!==category.id)await found.setParent(category.id,{reason:"Move creative workspace channel into Nidavellir"});
+       if(found.parentId!==category.id)await interaction.guild.channels.edit(found.id,{parent:category.id,reason:"Move creative workspace channel into Nidavellir"});
        existing.push(name);continue;
       }
       await interaction.guild.channels.create({name,type:0,parent:category.id,reason:"Create T.V.A. H.Q. channel layout"});

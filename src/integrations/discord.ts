@@ -32,11 +32,11 @@ function socialHealthEmbed(health:SocialHealth[],verified:boolean){
  const all=health.every(item=>item.status==="CONNECTED");
  const embed=new EmbedBuilder().setColor(all?0x22c55e:0xf59e0b).setTitle(all?"All social accounts connected":"Social account connection status")
   .setDescription(health.map(item=>{
-   const icon=item.status==="CONNECTED"?"🟢":item.status==="PENDING"?"🟡":"🔴";
+   const icon=item.status==="CONNECTED"?"[OK]":item.status==="PENDING"?"[WAIT]":"[NO]";
    const label=item.status==="CONNECTED"?"Connected":item.status==="PENDING"?"Authorisation pending":item.status==="NOT_CONNECTED"?"Not connected":"Needs attention ("+item.status+")";
-   return icon+" **"+item.toolkit.toUpperCase()+"** — "+label+(item.alias?" · "+item.alias:"");
+   return icon+" **"+item.toolkit.toUpperCase()+"** - "+label+(item.alias?" | "+item.alias:"");
   }).join("\n"))
-  .setFooter({text:verified?"Checked live against Composio • S.W.O.R.D.":"S.W.O.R.D. • Connection health"});
+  .setFooter({text:verified?"Checked live against Composio - S.W.O.R.D.":"S.W.O.R.D. - Connection health"});
  return embed;
 }
 type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string};
@@ -112,7 +112,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
     const all=health.every(item=>item.status==="CONNECTED");
     const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
-    await interaction.editReply({content:all?"**Connection successful — Instagram, TikTok and YouTube are all connected to your Discord account.**":"Connection check complete. Finish any pending authorisations, then tap refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
+    await interaction.editReply({content:all?"**Connection successful - Instagram, TikTok and YouTube are all connected to your Discord account.**":"Connection check complete. Finish any pending authorisations, then tap refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
     return;
    }
    if(interaction.isButton()&&interaction.customId==="sword:clear-queue:confirm"){
@@ -198,7 +198,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
     const all=health.every(item=>item.status==="CONNECTED");
     const row=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("Refresh connection status").setStyle(ButtonStyle.Primary));
-    await interaction.editReply({content:all?"**Connection successful — Instagram, TikTok and YouTube are all connected.**":"Connection check complete. Finish any pending authorisations, then refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
+    await interaction.editReply({content:all?"**Connection successful - Instagram, TikTok and YouTube are all connected.**":"Connection check complete. Finish any pending authorisations, then refresh.",embeds:[socialHealthEmbed(health,true)],components:[row]});
     return;
    }
    if(interaction.commandName==="connect-socials"){
@@ -230,27 +230,27 @@ export async function startDiscordIngest(args:IngestArgs){
      const active=matching.find((x:any)=>String(x.status??"").toUpperCase()==="ACTIVE"&&!x.is_disabled&&!x.isDisabled);
      if(active){
       const alias=active.alias?" ("+active.alias+")":"";
-      rows.push("• **"+toolkit.toUpperCase()+"** — already connected"+alias+". S.W.O.R.D. will reuse the saved connection; no login needed.");
+      rows.push("- **"+toolkit.toUpperCase()+"** - already connected"+alias+". S.W.O.R.D. will reuse the saved connection; no login needed.");
       continue;
      }
      const pending=matching.find((x:any)=>["INITIATED","INITIALIZING"].includes(String(x.status??"").toUpperCase()));
      if(pending){
-      rows.push("• **"+toolkit.toUpperCase()+"** — sign-in is still pending. Finish the existing "+toolkit.toUpperCase()+" authorization tab; I haven't created another login link.");
+      rows.push("- **"+toolkit.toUpperCase()+"** - sign-in is still pending. Finish the existing "+toolkit.toUpperCase()+" authorization tab; I haven't created another login link.");
       continue;
      }
      let auth=configs.find((x:any)=>x.toolkit?.slug?.toLowerCase()===toolkit&&x.status==="ENABLED"&&x.is_composio_managed!==false);
      if(!auth){
       const configured=await request(base+"/auth_configs",{method:"POST",body:JSON.stringify({toolkit:{slug:toolkit}})});
-      if(!configured.ok){const detail=(await configured.text()).slice(0,500);args.logger.error({toolkit,status:configured.status,detail},"Composio managed auth config creation failed");rows.push("• "+toolkit.toUpperCase()+": couldn't initialise sign-in ("+configured.status+").");continue;}
+      if(!configured.ok){const detail=(await configured.text()).slice(0,500);args.logger.error({toolkit,status:configured.status,detail},"Composio managed auth config creation failed");rows.push("- "+toolkit.toUpperCase()+": couldn't initialise sign-in ("+configured.status+").");continue;}
       const createdConfig=await configured.json() as any;
       auth=createdConfig.auth_config??createdConfig;
-      if(!auth?.id){args.logger.error({toolkit,response:createdConfig},"Composio auth config response had no id");rows.push("• "+toolkit.toUpperCase()+": Composio did not return an auth configuration ID.");continue;}
+      if(!auth?.id){args.logger.error({toolkit,response:createdConfig},"Composio auth config response had no id");rows.push("- "+toolkit.toUpperCase()+": Composio did not return an auth configuration ID.");continue;}
      }
      const linked=await request(base+"/connected_accounts/link",{method:"POST",body:JSON.stringify({auth_config_id:auth.id,user_id:userId})});
-     if(!linked.ok){const detail=(await linked.text()).slice(0,500);args.logger.error({toolkit,status:linked.status,detail},"Composio connection link creation failed");rows.push("• "+toolkit.toUpperCase()+": sign-in request failed ("+linked.status+").");continue;}
+     if(!linked.ok){const detail=(await linked.text()).slice(0,500);args.logger.error({toolkit,status:linked.status,detail},"Composio connection link creation failed");rows.push("- "+toolkit.toUpperCase()+": sign-in request failed ("+linked.status+").");continue;}
      const result=await linked.json() as any;
-     if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — [Connect "+toolkit.charAt(0).toUpperCase()+toolkit.slice(1)+" account]("+result.redirect_url+")");
-     else rows.push("• "+toolkit.toUpperCase()+": Composio returned no sign-in URL.");
+     if(result.redirect_url)rows.push("- **"+toolkit.toUpperCase()+"** - [Connect "+toolkit.charAt(0).toUpperCase()+toolkit.slice(1)+" account]("+result.redirect_url+")");
+     else rows.push("- "+toolkit.toUpperCase()+": Composio returned no sign-in URL.");
     }
     const platformNames=["INSTAGRAM","TIKTOK","YOUTUBE"];
     const fields=platformNames.map(name=>{
@@ -267,8 +267,8 @@ export async function startDiscordIngest(args:IngestArgs){
       {name:"Your account is private",value:"These connections belong to your Discord account in this server. Tina should run **/connect-socials** while signed into her own Discord account. Her Instagram, TikTok and YouTube connections will be kept separate from yours.",inline:false},
       {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord.\n\n**Note:** This connects accounts only. Publishing and scheduling will be enabled separately after connection checks.",inline:false}
      )
-     .setFooter({text:"S.W.O.R.D. • Social account setup"});
-    const verifyRow=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("I have connected — verify accounts").setStyle(ButtonStyle.Success));
+     .setFooter({text:"S.W.O.R.D. - Social account setup"});
+    const verifyRow=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:connections:verify").setLabel("I have connected - verify accounts").setStyle(ButtonStyle.Success));
     await interaction.editReply({content:"",embeds:[embed],components:[verifyRow]});
     return;
    }
@@ -292,7 +292,7 @@ export async function startDiscordIngest(args:IngestArgs){
       const previousName=name==="nidavellir-command"?"friday-command":name==="development"?"sword-uploads":undefined;
       let found=interaction.guild.channels.cache.find(c=>c.type===0&&(c.name===name||(previousName&&c.name===previousName)));
       if(found){
-       if(found.name!==name){await found.setName(name,"Rename Friday creative command channel to Nidavellir");renamedChannels.push(found.name+" → "+name);}
+       if(found.name!==name){await found.setName(name,"Rename Friday creative command channel to Nidavellir");renamedChannels.push(found.name+" to "+name);}
        if(found.parentId!==category.id)await interaction.guild.channels.edit(found.id,{parent:category.id,reason:"Move creative workspace channel into Nidavellir"});
        existing.push(name);continue;
       }
@@ -325,7 +325,7 @@ export async function startDiscordIngest(args:IngestArgs){
    }
    if(interaction.commandName==="queue"){
     const jobs=await args.prisma.publishingJob.findMany({orderBy:{createdAt:"desc"},take:10});
-    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** · "+j.status+" · "+(j.fileSize/1048576).toFixed(1)+" MB"+(j.caption?"\nCaption: saved":"\nCaption: not added")+(j.approved?"\nApproved":"")+(j.scheduledAt?"\nScheduled: "+new Date(j.scheduledAt).toISOString():"")).join("\n\n"):"No videos have been queued yet. Upload a video into this channel.";
+    const description=jobs.length?jobs.map((j:any,i:number)=>"**"+(i+1)+". "+j.originalFileName+"** | "+j.status+" | "+(j.fileSize/1048576).toFixed(1)+" MB"+(j.caption?"\nCaption: saved":"\nCaption: not added")+(j.approved?"\nApproved":"")+(j.scheduledAt?"\nScheduled: "+new Date(j.scheduledAt).toISOString():"")).join("\n\n"):"No videos have been queued yet. Upload a video into this channel.";
     const components=jobs.length?[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+jobs[0].id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+jobs[0].id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+jobs[0].id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+jobs[0].id).setPlaceholder("Choose platforms for newest video").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),

@@ -1,5 +1,7 @@
 import {Client,GatewayIntentBits,Partials,REST,Routes,SlashCommandBuilder,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle} from "discord.js";
 import {createWriteStream} from "node:fs";
+import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
 import {mkdir,rename,unlink} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
 import {pipeline} from "node:stream/promises";
@@ -37,7 +39,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const controls=[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+job.id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+job.id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+job.id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+job.id).setPlaceholder("Choose Instagram, TikTok or YouTube").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),
-     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Primary))
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:publish-youtube:"+job.id).setLabel("Upload YouTube (Private)").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Secondary))
     ];
     await message.reply({content:"S.W.O.R.D. received **"+original+"** and added it to your publishing queue. Would you like me to generate a caption?",components:controls});
    }catch(error){
@@ -100,6 +102,35 @@ export async function startDiscordIngest(args:IngestArgs){
      const modal=new ModalBuilder().setCustomId("sword:time:"+jobId).setTitle("Schedule publication (UTC)");
      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("when").setLabel("YYYY-MM-DD HH:mm (UTC)").setPlaceholder("2026-12-22 18:30").setStyle(TextInputStyle.Short).setRequired(true)));
      await interaction.showModal(modal);return;
+    }
+    if(action==="publish-youtube"){
+     if(!args.composioApiKey){await interaction.reply({content:"YouTube publishing is not configured on S.W.O.R.D. (missing Composio project key).",ephemeral:true});return;}
+     if(!job.ownerDiscordUserId||!job.ownerGuildId){await interaction.reply({content:"This video has no Discord owner identity, so I can't safely select the right YouTube account.",ephemeral:true});return;}
+     await interaction.deferReply({ephemeral:true});
+     const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
+     const filePath=join(args.storageDir,job.storedFileName);
+     const bytes=await readFile(filePath);
+     const mime=job.mimeType&&job.mimeType.startsWith("video/")?job.mimeType:"video/mp4";
+     const base="https://backend.composio.dev/api/v3.1";
+     const headers={"x-api-key":args.composioApiKey,"Content-Type":"application/json"};
+     const staged=await fetch(base+"/files/upload/request",{method:"POST",headers,body:JSON.stringify({toolkit_slug:"youtube",tool_slug:"YOUTUBE_MULTIPART_UPLOAD_VIDEO",filename:job.originalFileName,mimetype:mime,md5:createHash("md5").update(bytes).digest("hex")}),signal:AbortSignal.timeout(20000)});
+     if(!staged.ok)throw new Error("Composio file staging failed ("+staged.status+"): "+(await staged.text()).slice(0,500));
+     const stage=await staged.json() as any;
+     const putUrl=stage.new_presigned_url??stage.newPresignedUrl;
+     const s3key=stage.key;
+     if(!putUrl||!s3key)throw new Error("Composio did not return a usable file upload reference.");
+     const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:bytes,signal:AbortSignal.timeout(120000)});
+     if(!uploaded.ok)throw new Error("Composio storage upload failed ("+uploaded.status+").");
+     const title=job.originalFileName.replace(/\\.[^.]+$/,"").slice(0,100)||"S.W.O.R.D. private test upload";
+     const executed=await fetch(base+"/tools/execute/YOUTUBE_MULTIPART_UPLOAD_VIDEO",{method:"POST",headers,body:JSON.stringify({user_id:userId,version:"latest",arguments:{title,description:"Private test upload via S.W.O.R.D. Discord workflow.",categoryId:"22",privacyStatus:"private",tags:["S.W.O.R.D.","test upload"],videoFile:{name:job.originalFileName,mimetype:mime,s3key}}}),signal:AbortSignal.timeout(180000)});
+     const result=await executed.json() as any;
+     if(!executed.ok)throw new Error("YouTube upload failed ("+executed.status+"): "+JSON.stringify(result).slice(0,900));
+     const data=result.data??result;
+     const videoId=data.id??data.videoId??data.video?.id??data.data?.id;
+     if(!videoId)throw new Error("Composio returned a response but no YouTube video ID: "+JSON.stringify(result).slice(0,900));
+     await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"published",targetPlatforms:JSON.stringify(["youtube"]),error:null,approved:true}});
+     await args.prisma.auditEvent.create({data:{action:"youtube.upload",provider:"YOUTUBE",outcome:"success",detail:JSON.stringify({jobId,videoId,privacyStatus:"private",userId})}});
+     await interaction.editReply({content:"**YouTube upload complete.**\\nPrivacy requested: **Private**\\n[Open video](https://youtu.be/"+videoId+")\\n[Check privacy in YouTube Studio](https://studio.youtube.com/video/"+videoId+"/edit)"});return;
     }
     if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Nothing has been published: social publishing integrations are not connected yet.",ephemeral:true});return;}
     if(action==="analytics"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("Video activity").setDescription("**"+job.originalFileName+"**\\nQueue status: "+job.status+"\\nApproved: "+(job.approved?"Yes":"No")+"\\nCaption: "+(job.caption?"Saved":"Not added")+"\\nScheduled: "+(job.scheduledAt?new Date(job.scheduledAt).toISOString():"Not scheduled")+"\\nPlatform views and engagement will appear after publishing integrations are connected.") ]});return;}

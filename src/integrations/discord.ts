@@ -7,7 +7,7 @@ import {Readable} from "node:stream";
 import {randomUUID} from "node:crypto";
 
 const VIDEO_EXTENSIONS=new Set([".mp4",".mov",".m4v",".webm"]);
-type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any};
+type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string};
 export async function startDiscordIngest(args:IngestArgs){
  if(!args.botToken||!args.channelId){args.logger.info("Discord intake disabled: bot token or channel ID not configured");return;}
  const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent],partials:[Partials.Channel]});
@@ -53,6 +53,7 @@ export async function startDiscordIngest(args:IngestArgs){
    const commands=[
     new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
     new SlashCommandBuilder().setName("queue-clear").setDescription("Remove unwanted queued videos without affecting published records"),
+    new SlashCommandBuilder().setName("connect-socials").setDescription("Generate secure sign-in links for Instagram, TikTok and YouTube"),
     new SlashCommandBuilder().setName("sword-status").setDescription("Check S.W.O.R.D. intake and queue status"),
     new SlashCommandBuilder().setName("tva-setup").setDescription("Create the T.V.A. H.Q. channel layout without deleting existing content"),
     new SlashCommandBuilder().setName("sword-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
@@ -111,6 +112,31 @@ export async function startDiscordIngest(args:IngestArgs){
     await args.prisma.publishingJob.update({where:{id:jobId},data:{scheduledAt:date}});await interaction.reply({content:"Schedule saved for "+date.toISOString()+". Automatic posting is not active until platform publishing is connected.",ephemeral:true});return;
    }
    if(!interaction.isChatInputCommand())return;
+   if(interaction.commandName==="connect-socials"){
+    if(!interaction.inGuild()||!interaction.guild){await interaction.reply({content:"Run this command inside your server.",ephemeral:true});return;}
+    const member=await interaction.guild.members.fetch(interaction.user.id);
+    if(!member.permissions.has("Administrator")&&!member.permissions.has("ManageGuild")){await interaction.reply({content:"Only a server administrator can connect social accounts.",ephemeral:true});return;}
+    if(!args.composioApiKey){await interaction.reply({content:"Composio is not configured yet. Add COMPOSIO_API_KEY to the Render environment and redeploy S.W.O.R.D.",ephemeral:true});return;}
+    await interaction.deferReply({ephemeral:true});
+    const base="https://backend.composio.dev/api/v3.1";
+    const headers={"x-api-key":args.composioApiKey,"Content-Type":"application/json"};
+    const list=await fetch(base+"/auth_configs?toolkit_slug=instagram,tiktok,youtube&is_composio_managed=true&limit=200",{headers});
+    if(!list.ok)throw new Error("Composio auth configuration lookup failed ("+list.status+"). Check the API key and project permissions.");
+    const payload=await list.json() as any;
+    const configs=Array.isArray(payload.items)?payload.items:[];
+    const rows:string[]=[];
+    for(const toolkit of ["instagram","tiktok","youtube"]){
+     const auth=configs.find((x:any)=>x.toolkit?.slug?.toLowerCase()===toolkit&&x.status==="ENABLED");
+     if(!auth){rows.push("• "+toolkit+": no enabled managed auth configuration found in this Composio project.");continue;}
+     const created=await fetch(base+"/connected_accounts/link",{method:"POST",headers,body:JSON.stringify({auth_config_id:auth.id,user_id:"discord:"+interaction.user.id,alias:"S.W.O.R.D. "+toolkit,callback_url:args.appBaseUrl+"/?composio=connected"})});
+     if(!created.ok){const detail=await created.text();args.logger.error({toolkit,status:created.status,detail:detail.slice(0,500)},"Composio connection link creation failed");rows.push("• "+toolkit+": link creation failed ("+created.status+").");continue;}
+     const result=await created.json() as any;
+     if(result.redirect_url)rows.push("• **"+toolkit.toUpperCase()+"** — [Sign in and authorise]("+result.redirect_url+")");
+     else rows.push("• "+toolkit+": Composio did not return a sign-in link.");
+    }
+    await interaction.editReply({content:"**S.W.O.R.D. social account connections**\\n\\n"+rows.join("\\n")+"\\n\\nOpen each sign-in link and approve the requested permissions. This connects accounts to your S.W.O.R.D. Composio project; it does not publish anything yet."});
+    return;
+   }
    if(interaction.commandName==="tva-setup"){
     if(!interaction.inGuild()||!interaction.guild){await interaction.reply({content:"Run this command inside T.V.A. H.Q.",ephemeral:true});return;}
     await interaction.deferReply({ephemeral:true});

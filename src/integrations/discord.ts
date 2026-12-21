@@ -229,7 +229,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const base="https://backend.composio.dev/api/v3.1";
     const headers={"x-api-key":args.composioApiKey,"Content-Type":"application/json"};
     const request=(url:string,init:RequestInit={})=>fetch(url,{...init,headers:{...headers,...(init.headers||{})},signal:AbortSignal.timeout(12000)});
-    const userId="sword:"+interaction.guildId+":"+interaction.user.id;
+
     const accountQuery=new URLSearchParams();
     accountQuery.append("user_ids",userId);
     accountQuery.append("toolkit_slugs","instagram");

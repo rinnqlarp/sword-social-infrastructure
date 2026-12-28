@@ -48,6 +48,6 @@ app.get("/api/integrations/status",async()=>{
 app.get("/accounts",{preHandler:requireAdmin},async()=>({accounts:await prisma.socialAccount.findMany({select:{id:true,provider:true,providerUserId:true,username:true,displayName:true,tokenExpiresAt:true,scopes:true,createdAt:true,updatedAt:true}})}));
 app.post<{Params:{provider:string}}>("/publish/:provider",{preHandler:requireAdmin},async(req,reply)=>{if(!(req.params.provider in adapters))return reply.code(404).send({error:"Unsupported provider"});return reply.code(501).send({error:"Publishing disabled until provider-specific media workflows and compliance tests are complete"});});
 app.addHook("onClose",async()=>{await prisma.$disconnect();});await mkdir(config.STORAGE_DIR,{recursive:true});
-await startDiscordIngest({prisma,storageDir:config.STORAGE_DIR,botToken:config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});
-await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log,storageDir:config.STORAGE_DIR,maxBytes:config.MAX_UPLOAD_BYTES});
+await startDiscordIngest({prisma,storageDir:config.STORAGE_DIR,botToken:config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL,dumeBotToken:config.DUME_BOT_TOKEN});
+await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log,storageDir:config.STORAGE_DIR,maxBytes:config.MAX_UPLOAD_BYTES,swordIntakeChannelId:config.DISCORD_INGEST_CHANNEL_ID});
 await app.listen({host:config.HOST,port:config.PORT});

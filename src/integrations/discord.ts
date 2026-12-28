@@ -79,12 +79,15 @@ function socialHealthEmbeds(health:SocialHealth[],verified:boolean){
  return [hero,...cards];
 }
 
-type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string};
+type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string;dumeBotToken?:string};
 export async function startDiscordIngest(args:IngestArgs){
  if(!args.botToken||!args.channelId){args.logger.info("Discord intake disabled: bot token or channel ID not configured");return;}
+ let trustedDumeBotId:string|undefined;
+ if(args.dumeBotToken){try{const identity=await fetch("https://discord.com/api/v10/users/@me",{headers:{Authorization:"Bot "+args.dumeBotToken}});if(identity.ok){const user=await identity.json() as {id?:string};trustedDumeBotId=user.id;args.logger.info({trustedDumeBotId},"D.U.M.-E. bot identity authorised for S.W.O.R.D. intake");}}catch(error){args.logger.warn(error,"Could not verify D.U.M.-E. bot identity");}}
  const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent],partials:[Partials.Channel]});
  client.on("messageCreate",async message=>{
-  if(message.author.bot||message.channelId!==args.channelId)return;
+  if(message.channelId!==args.channelId)return;
+  if(message.author.bot&&(!trustedDumeBotId||message.author.id!==trustedDumeBotId))return;
   args.logger.info({channelId:message.channelId,messageId:message.id,attachmentCount:message.attachments.size},"Discord upload-channel message received");
   if(message.attachments.size===0){args.logger.info({messageId:message.id},"Discord message had no attachments");return;}
   for(const attachment of message.attachments.values()){

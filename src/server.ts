@@ -53,7 +53,7 @@ app.post<{Params:{provider:string}}>("/publish/:provider",{preHandler:requireAdm
 app.addHook("onClose",async()=>{await prisma.$disconnect();});await mkdir(config.STORAGE_DIR,{recursive:true});
 await startUltronBot({prisma,storageDir:config.STORAGE_DIR,botToken:config.ULTRON_BOT_TOKEN??config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});
 await startJarvisBot({botToken:config.JARVIS_BOT_TOKEN,logger:app.log});
-await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log});
+await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log,storageDir:config.STORAGE_DIR,maxBytes:config.MAX_UPLOAD_BYTES,openAiApiKey:config.OPENAI_API_KEY});
 await startEdithBot({botToken:config.EDITH_BOT_TOKEN,logger:app.log});
 await startUBot({botToken:config.U_BOT_TOKEN,logger:app.log});
 await app.listen({host:config.HOST,port:config.PORT});

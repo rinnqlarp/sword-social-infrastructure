@@ -4,7 +4,7 @@ const schema=z.object({
  PORT:z.coerce.number().int().positive().default(8080), APP_BASE_URL:z.string().url(),
  HOST:z.string().default("0.0.0.0"),
  TOKEN_ENCRYPTION_KEY:z.string().regex(/^[a-fA-F0-9]{64}$/),
- OAUTH_STATE_SECRET:z.string().min(32), SWORD_ADMIN_API_KEY:z.string().min(32), COMPOSIO_API_KEY:z.string().optional(),
+ OAUTH_STATE_SECRET:z.string().min(32), SWORD_ADMIN_API_KEY:z.string().min(32), COMPOSIO_API_KEY:z.string().optional(), OPENAI_API_KEY:z.string().optional(),
  STORAGE_DIR:z.string().default("./storage"),
  DISCORD_BOT_TOKEN:z.string().optional(), DISCORD_INGEST_CHANNEL_ID:z.string().optional(),
  ULTRON_BOT_TOKEN:z.string().optional(), JARVIS_BOT_TOKEN:z.string().optional(), DUME_BOT_TOKEN:z.string().optional(), EDITH_BOT_TOKEN:z.string().optional(), U_BOT_TOKEN:z.string().optional(),

@@ -78,15 +78,22 @@ async function applyOverlays(video:string,workDir:string,options:EditOptions){
  args.push("-filter_complex",graph,"-map","["+videoLabel+"]","-map","["+audioLabel+"]","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",output);
  await run("ffmpeg",args,16*1024*1024);await writeFile(video,await readFile(output));
 }
-export type EditProgress=(stage:string,detail:string,percent:number)=>Promise<void>;\nexport async function editVideo(input:string,storageDir:string,options:EditOptions={removeSilence:true,subtitles:true},progress?:EditProgress):Promise<EditResult>{
+export type EditProgress=(stage:string,detail:string,percent:number)=>Promise<void>;
+export async function editVideo(input:string,storageDir:string,options:EditOptions={removeSilence:true,subtitles:true},progress?:EditProgress):Promise<EditResult>{
  const id=randomUUID(),workDir=join(storageDir,"dume",id);await mkdir(workDir,{recursive:true});
  const source=join(workDir,"source.mp4"),output=join(workDir,"edited-"+id+".mp4");
  const inputBytes=await stat(input);if(inputBytes.size>500*1024*1024)throw new Error("Video exceeds the 500 MB D.U.M.-E. limit.");
  const {copyFile}=await import("node:fs/promises");await copyFile(input,source);
  const inputDuration=await durationOf(source);if(inputDuration>1800)throw new Error("For this first version, videos must be 30 minutes or shorter.");
+ await progress?.("Analysing audio","Detecting long pauses in the recording.",15);
  const segments=options.removeSilence?await detectSpeechSegments(source,inputDuration):[{start:0,end:inputDuration}];
+ await progress?.("Rendering edit","Cutting pauses and creating the vertical H.264 timeline.",35);
  await renderBase(source,output,segments);
+ if(options.gifPath||options.videoPath||options.audioPath){await progress?.("Applying overlays","Compositing the supplied GIF, video and audio overlays.",65);await applyOverlays(output,workDir,options);}
+ await progress?.("Generating subtitles","Running local Whisper transcription and burning captions.",80);
  const subtitles=options.subtitles?await transcribeAndSubtitle(output,workDir):false;
+ await progress?.("Finalising MP4","Validating the exported file.",95);
  const duration=await durationOf(output),bytes=(await stat(output)).size;
- await progress?.("Complete","The MP4 is ready for delivery in Discord.",100);\n return {filePath:output,duration,inputDuration,removedSeconds:Math.max(0,inputDuration-duration),subtitles,bytes};
+ await progress?.("Complete","The MP4 is ready for delivery in Discord.",100);
+ return {filePath:output,duration,inputDuration,removedSeconds:Math.max(0,inputDuration-duration),subtitles,bytes};
 }

@@ -65,15 +65,35 @@ async function transcribeAndSubtitle(video:string,workDir:string):Promise<boolea
  return true;
 }
 export type EditResult={filePath:string;duration:number;inputDuration:number;removedSeconds:number;subtitles:boolean;bytes:number};
-export async function editVideo(input:string,storageDir:string):Promise<EditResult>{
+export type EditOptions={removeSilence:boolean;subtitles:boolean;gifPath?:string;videoPath?:string;audioPath?:string;overlayStart?:number;overlayDuration?:number};
+async function applyOverlays(video:string,workDir:string,options:EditOptions){
+ if(!options.gifPath&&!options.videoPath&&!options.audioPath)return;
+ const output=join(workDir,"overlays.mp4"),start=Math.max(0,options.overlayStart??0),end=start+Math.max(0.5,options.overlayDuration??8);
+ const args=["-y","-i",video];let next=1;const filters:string[]=[];let videoLabel="0:v";
+ if(options.gifPath){args.push("-ignore_loop","0","-i",options.gifPath);const idx=next++;filters.push("["+idx+":v]setpts=PTS-STARTPTS,scale=480:-1:force_original_aspect_ratio=decrease[gif]");filters.push("["+videoLabel+"][gif]overlay=(W-w)/2:H-h-120:enable='between(t,"+start+","+end+")'[v"+next+"]");videoLabel="v"+next;next++;}
+ if(options.videoPath){args.push("-stream_loop","-1","-i",options.videoPath);const idx=next++;filters.push("["+idx+":v]setpts=PTS-STARTPTS,scale=480:-1:force_original_aspect_ratio=decrease[clip]");filters.push("["+videoLabel+"][clip]overlay=(W-w)/2:H-h-120:enable='between(t,"+start+","+end+")'[v"+next+"]");videoLabel="v"+next;next++;}
+ let audioLabel="0:a";
+ if(options.audioPath){args.push("-stream_loop","-1","-i",options.audioPath);const idx=next++;filters.push("["+idx+":a]atrim=duration="+(options.overlayDuration??8)+",asetpts=PTS-STARTPTS,adelay="+Math.round(start*1000)+"|"+Math.round(start*1000)+"[extra]");filters.push("[0:a][extra]amix=inputs=2:duration=first:dropout_transition=2[aout]");audioLabel="aout";}
+ const graph=filters.join(";");
+ args.push("-filter_complex",graph,"-map","["+videoLabel+"]","-map","["+audioLabel+"]","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",output);
+ await run("ffmpeg",args,16*1024*1024);await writeFile(video,await readFile(output));
+}
+export type EditProgress=(stage:string,detail:string,percent:number)=>Promise<void>;
+export async function editVideo(input:string,storageDir:string,options:EditOptions={removeSilence:true,subtitles:true},progress?:EditProgress):Promise<EditResult>{
  const id=randomUUID(),workDir=join(storageDir,"dume",id);await mkdir(workDir,{recursive:true});
  const source=join(workDir,"source.mp4"),output=join(workDir,"edited-"+id+".mp4");
  const inputBytes=await stat(input);if(inputBytes.size>500*1024*1024)throw new Error("Video exceeds the 500 MB D.U.M.-E. limit.");
  const {copyFile}=await import("node:fs/promises");await copyFile(input,source);
  const inputDuration=await durationOf(source);if(inputDuration>1800)throw new Error("For this first version, videos must be 30 minutes or shorter.");
- const segments=await detectSpeechSegments(source,inputDuration);
+ await progress?.("Analysing audio","Detecting long pauses in the recording.",15);
+ const segments=options.removeSilence?await detectSpeechSegments(source,inputDuration):[{start:0,end:inputDuration}];
+ await progress?.("Rendering edit","Cutting pauses and creating the vertical H.264 timeline.",35);
  await renderBase(source,output,segments);
- const subtitles=await transcribeAndSubtitle(output,workDir);
+ if(options.gifPath||options.videoPath||options.audioPath){await progress?.("Applying overlays","Compositing the supplied GIF, video and audio overlays.",65);await applyOverlays(output,workDir,options);}
+ await progress?.("Generating subtitles","Running local Whisper transcription and burning captions.",80);
+ const subtitles=options.subtitles?await transcribeAndSubtitle(output,workDir):false;
+ await progress?.("Finalising MP4","Validating the exported file.",95);
  const duration=await durationOf(output),bytes=(await stat(output)).size;
+ await progress?.("Complete","The MP4 is ready for delivery in Discord.",100);
  return {filePath:output,duration,inputDuration,removedSeconds:Math.max(0,inputDuration-duration),subtitles,bytes};
 }

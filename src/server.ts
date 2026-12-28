@@ -8,7 +8,11 @@ import rateLimit from "@fastify/rate-limit";
 import {randomBytes} from "node:crypto";
 import {mkdir} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
-import {startDiscordIngest} from "./integrations/discord.js";
+import {startUltronBot} from "./integrations/discord.js";
+import {startJarvisBot} from "./integrations/jarvis.js";
+import {startEdithBot} from "./integrations/edith.js";
+import {startUBot} from "./integrations/u.js";
+import {startDumeBot} from "./integrations/dume.js";
 import {config} from "./config.js";
 import {prisma} from "./db.js";
 import {encryptSecret,decryptSecret,randomState,sha256,safeEqual} from "./security/crypto.js";
@@ -38,7 +42,7 @@ app.get("/api/integrations/status",async()=>{
   const tokenValid=!!account&&(!account.tokenExpiresAt||account.tokenExpiresAt>new Date());
   return {configured,connected:!!account&&tokenValid,tokenValid,missingScopes,grantedScopes:granted,requiredScopes};
  };
- return {mode:config.NODE_ENV==="production"?"cloud":"local",checkedAt:new Date().toISOString(),sources:{discord:{configured:!!(config.DISCORD_BOT_TOKEN&&config.DISCORD_INGEST_CHANNEL_ID)},googleDrive:{enabled:config.GOOGLE_DRIVE_ENABLED,configured:!!(config.GOOGLE_DRIVE_CLIENT_ID&&config.GOOGLE_DRIVE_CLIENT_SECRET&&config.GOOGLE_DRIVE_REFRESH_TOKEN&&config.GOOGLE_DRIVE_FOLDER_ID)}},providers:{
+ return {mode:config.NODE_ENV==="production"?"cloud":"local",checkedAt:new Date().toISOString(),sources:{discord:{configured:!!((config.ULTRON_BOT_TOKEN??config.DISCORD_BOT_TOKEN)&&config.DISCORD_INGEST_CHANNEL_ID)},googleDrive:{enabled:config.GOOGLE_DRIVE_ENABLED,configured:!!(config.GOOGLE_DRIVE_CLIENT_ID&&config.GOOGLE_DRIVE_CLIENT_SECRET&&config.GOOGLE_DRIVE_REFRESH_TOKEN&&config.GOOGLE_DRIVE_FOLDER_ID)}},providers:{
  meta:readiness("META",["instagram_business_basic","instagram_business_content_publish"],!!(config.META_CLIENT_ID&&config.META_CLIENT_SECRET&&config.META_REDIRECT_URI&&config.META_GRAPH_VERSION)),
  tiktok:readiness("TIKTOK",["user.info.basic","video.publish","video.upload"],!!(config.TIKTOK_CLIENT_KEY&&config.TIKTOK_CLIENT_SECRET&&config.TIKTOK_REDIRECT_URI)),
  youtube:readiness("YOUTUBE",["https://www.googleapis.com/auth/youtube.upload"],!!(config.GOOGLE_CLIENT_ID&&config.GOOGLE_CLIENT_SECRET&&config.GOOGLE_REDIRECT_URI))
@@ -47,5 +51,9 @@ app.get("/api/integrations/status",async()=>{
 app.get("/accounts",{preHandler:requireAdmin},async()=>({accounts:await prisma.socialAccount.findMany({select:{id:true,provider:true,providerUserId:true,username:true,displayName:true,tokenExpiresAt:true,scopes:true,createdAt:true,updatedAt:true}})}));
 app.post<{Params:{provider:string}}>("/publish/:provider",{preHandler:requireAdmin},async(req,reply)=>{if(!(req.params.provider in adapters))return reply.code(404).send({error:"Unsupported provider"});return reply.code(501).send({error:"Publishing disabled until provider-specific media workflows and compliance tests are complete"});});
 app.addHook("onClose",async()=>{await prisma.$disconnect();});await mkdir(config.STORAGE_DIR,{recursive:true});
-await startDiscordIngest({prisma,storageDir:config.STORAGE_DIR,botToken:config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});
+await startUltronBot({prisma,storageDir:config.STORAGE_DIR,botToken:config.ULTRON_BOT_TOKEN??config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});
+await startJarvisBot({botToken:config.JARVIS_BOT_TOKEN,logger:app.log});
+await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log});
+await startEdithBot({botToken:config.EDITH_BOT_TOKEN,logger:app.log});
+await startUBot({botToken:config.U_BOT_TOKEN,logger:app.log});
 await app.listen({host:config.HOST,port:config.PORT});

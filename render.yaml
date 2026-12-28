@@ -25,6 +25,16 @@ services:
         sync: false
       - key: SWORD_ADMIN_API_KEY
         sync: false
+      - key: ULTRON_BOT_TOKEN
+        sync: false
+      - key: JARVIS_BOT_TOKEN
+        sync: false
+      - key: DUME_BOT_TOKEN
+        sync: false
+      - key: EDITH_BOT_TOKEN
+        sync: false
+      - key: U_BOT_TOKEN
+        sync: false
       - key: DISCORD_BOT_TOKEN
         sync: false
       - key: DISCORD_INGEST_CHANNEL_ID

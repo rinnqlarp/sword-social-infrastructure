@@ -79,7 +79,7 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
     const id=randomUUID().slice(0,12),options={removeSilence:true,subtitles:true};
     pending.set(id,{userId:interaction.user.id,source,filename:attachment.name||"video.mp4",options});
     await interaction.editReply({content:"**D.U.M.-E. has received your recording.**\nChoose your edit settings below. Nothing will render until you press **Confirm and edit**.\n\nCurrent defaults: remove long pauses · local Whisper subtitles · vertical H.264 / 60fps.
-Overlays attached: GIF "+(options.gifPath?"yes":"no")+" · video "+(options.videoPath?"yes":"no")+" · audio "+(options.audioPath?"yes":"no")+". Timing: "+options.overlayStart+"s start, "+options.overlayDuration+"s duration.",components:controls(id,options)});
+    await interaction.editReply({content:"**D.U.M.-E. has received your recording.**\\nChoose your edit settings below. Nothing will render until you press **Confirm and edit**.\\n\\nCurrent defaults: remove long pauses · local Whisper subtitles · vertical H.264 / 60fps.\\nOverlays attached: GIF "+(options.gifPath?"yes":"no")+" · video "+(options.videoPath?"yes":"no")+" · audio "+(options.audioPath?"yes":"no")+". Timing: "+options.overlayStart+"s start, "+options.overlayDuration+"s duration.",components:controls(id,options)});
    }
   }catch(error){
    logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:"component"},"D.U.M.-E. interaction failed");

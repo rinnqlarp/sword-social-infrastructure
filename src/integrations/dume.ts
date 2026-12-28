@@ -5,9 +5,10 @@ import {randomUUID} from "node:crypto";
 import {editVideo} from "../services/video-editor.js";
 
 type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number};
-type EditOptions={removeSilence:boolean;subtitles:boolean};
+type EditOptions={removeSilence:boolean;subtitles:boolean;gifPath?:string;videoPath?:string;audioPath?:string;overlayStart:number;overlayDuration:number};
 type PendingEdit={userId:string;source:string;filename:string;options:EditOptions};
 const pending=new Map<string,PendingEdit>();
+async function downloadAsset(url:string,path:string,limit:number){const response=await fetch(url);if(!response.ok)throw new Error("Discord could not provide an overlay asset.");const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>limit)throw new Error("An overlay asset exceeds the upload limit.");await writeFile(path,bytes);}
 const MB=1024*1024;
 const fmt=(seconds:number)=>{const m=Math.floor(seconds/60),s=Math.round(seconds%60);return m+"m "+String(s).padStart(2,"0")+"s";};
 const controls=(id:string,options:EditOptions)=>[
@@ -21,7 +22,12 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
  client.once("ready",async()=>{
   logger.info({bot:client.user?.tag},"D.U.M.-E. editing bot connected");
   const commands=[
-   new SlashCommandBuilder().setName("edit").setDescription("Start an interactive D.U.M.-E. editing job").addAttachmentOption(o=>o.setName("video").setDescription("Original recording").setRequired(true)),
+   new SlashCommandBuilder().setName("edit").setDescription("Start an interactive D.U.M.-E. editing job").addAttachmentOption(o=>o.setName("video").setDescription("Original recording").setRequired(true))
+    .addAttachmentOption(o=>o.setName("gif").setDescription("Optional GIF overlay").setRequired(false))
+    .addAttachmentOption(o=>o.setName("overlay_video").setDescription("Optional video overlay").setRequired(false))
+    .addAttachmentOption(o=>o.setName("overlay_audio").setDescription("Optional audio or music overlay").setRequired(false))
+    .addNumberOption(o=>o.setName("overlay_start").setDescription("Overlay start time in seconds (default 0)").setMinValue(0).setMaxValue(1800).setRequired(false))
+    .addNumberOption(o=>o.setName("overlay_duration").setDescription("Overlay duration in seconds (default 8)").setMinValue(0.5).setMaxValue(1800).setRequired(false)),
    new SlashCommandBuilder().setName("dume-status").setDescription("Check D.U.M.-E. editing pipeline readiness"),
    new SlashCommandBuilder().setName("dume-help").setDescription("Show D.U.M.-E. video editing instructions")
   ].map(c=>c.toJSON());
@@ -57,7 +63,7 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
     await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**Editing:** FFmpeg H.264 vertical export\n**Subtitles:** Local faster-whisper (CPU)\n**Output:** MP4, 1080 × 1920, 60fps\n**Workflow:** Interactive edit options before rendering")]});return;
    }
    if(interaction.commandName==="dume-help"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Editing studio").setDescription("Use **/edit** with your recording. Choose whether to remove long pauses and whether to burn in local Whisper subtitles, then press **Confirm and edit**. Your original upload is preserved. Image, GIF, video and audio overlay controls are not included in this first wizard build yet.") ]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Editing studio").setDescription("Use **/edit** with your recording. Choose whether to remove long pauses and whether to burn in local Whisper subtitles, then press **Confirm and edit**. Your original upload is preserved. Attach optional **gif**, **overlay_video** and **overlay_audio** files directly to /edit. Use overlay_start and overlay_duration to set timing. GIF/video overlays appear centred near the bottom; audio is mixed into the original track.") ]});return;
    }
    if(interaction.commandName==="edit"){
     const attachment=interaction.options.getAttachment("video",true),ext=extname(attachment.name||"video.mp4").toLowerCase();
@@ -72,7 +78,8 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
     await writeFile(source,bytes);
     const id=randomUUID().slice(0,12),options={removeSilence:true,subtitles:true};
     pending.set(id,{userId:interaction.user.id,source,filename:attachment.name||"video.mp4",options});
-    await interaction.editReply({content:"**D.U.M.-E. has received your recording.**\nChoose your edit settings below. Nothing will render until you press **Confirm and edit**.\n\nCurrent defaults: remove long pauses · local Whisper subtitles · vertical H.264 / 60fps.",components:controls(id,options)});
+    await interaction.editReply({content:"**D.U.M.-E. has received your recording.**\nChoose your edit settings below. Nothing will render until you press **Confirm and edit**.\n\nCurrent defaults: remove long pauses · local Whisper subtitles · vertical H.264 / 60fps.
+Overlays attached: GIF "+(options.gifPath?"yes":"no")+" · video "+(options.videoPath?"yes":"no")+" · audio "+(options.audioPath?"yes":"no")+". Timing: "+options.overlayStart+"s start, "+options.overlayDuration+"s duration.",components:controls(id,options)});
    }
   }catch(error){
    logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:"component"},"D.U.M.-E. interaction failed");

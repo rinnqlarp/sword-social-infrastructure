@@ -4,10 +4,10 @@ import {join,basename,extname} from "node:path";
 import {randomUUID} from "node:crypto";
 import {editVideo} from "../services/video-editor.js";
 
-type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number};
+type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number;swordIntakeChannelId?:string};
 const MB=1024*1024;
 const fmt=(seconds:number)=>{const m=Math.floor(seconds/60),s=Math.round(seconds%60);return m+"m "+String(s).padStart(2,"0")+"s";};
-export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArgs){
+export async function startDumeBot({botToken,logger,storageDir,maxBytes,swordIntakeChannelId}:DumeArgs){
  if(!botToken){logger.warn("D.U.M.-E. disabled: DUME_BOT_TOKEN is not configured");return null;}
  const client=new Client({intents:[GatewayIntentBits.Guilds]});
  client.once("ready",async()=>{
@@ -25,10 +25,10 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
   if(!interaction.isChatInputCommand())return;
   try{
    if(interaction.commandName==="dume-status"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** Local faster-whisper model (small, CPU)\n**Output:** MP4, 1080 × 1920, 60fps")]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** Local faster-whisper model (small, CPU)\n**S.W.O.R.D. handoff:** "+(swordIntakeChannelId?"Connected":"Not configured")+"\n**Output:** MP4, 1080 × 1920, 60fps")]});return;
    }
    if(interaction.commandName==="dume-help"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. trims long silent gaps, crops to vertical 9:16, normalises audio and exports H.264 at 1080 × 1920 / 60fps. It generates bold Dosis subtitles locally using an on-device Whisper model; no OpenAI API key or per-minute transcription credits are needed. The first edit downloads the model and may take longer.\n\nFor your first test, upload the original recording here. Download the finished MP4 and send it to S.W.O.R.D.'s existing upload channel.")]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. trims long silent gaps, crops to vertical 9:16, normalises audio and exports H.264 at 1080 × 1920 / 60fps. It generates bold Dosis subtitles locally using an on-device Whisper model; no OpenAI API key or per-minute transcription credits are needed. The first edit downloads the model and may take longer.\n\nFor your first test, upload the original recording here. D.U.M.-E. will automatically send the finished MP4 to S.W.O.R.D.'s intake channel, where its publishing controls will appear.")]});return;
    }
    if(interaction.commandName==="edit"){
     const attachment=interaction.options.getAttachment("video",true);
@@ -58,10 +58,17 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
      "Edited duration: "+fmt(result.duration),
      "Silence removed: "+fmt(result.removedSeconds),
      "Subtitles: "+(result.subtitles?"Burned in using local Whisper":"No speech segments detected"),
-     "Format: MP4 · H.264 · 1080 × 1920 · 60fps",
-     "Next: download this MP4 and upload it to S.W.O.R.D."
-    ].join("\n");
-    await interaction.editReply({content:details,files:[file]});
+     "Format: MP4 · H.264 · 1080 × 1920 · 60fps"
+    ];
+    if(swordIntakeChannelId){
+     const channel=await client.channels.fetch(swordIntakeChannelId);
+     if(!channel?.isTextBased()||!("send" in channel))throw new Error("S.W.O.R.D. intake channel is unavailable to D.U.M.-E. Check the channel ID and bot permissions.");
+     await (channel as any).send({content:"**D.U.M.-E. finished edit** · Ready for S.W.O.R.D. publishing workflow.\\nOriginal: "+basename(attachment.name||"video")+" · "+fmt(result.inputDuration)+" → "+fmt(result.duration)+" · Silence removed: "+fmt(result.removedSeconds),files:[file]});
+     details.push("**S.W.O.R.D. handoff:** Sent to <#"+swordIntakeChannelId+">. S.W.O.R.D. should create its publishing controls beneath the file.");
+    }else{
+     details.push("**S.W.O.R.D. handoff:** Not configured. Download the MP4 and upload it to the S.W.O.R.D. intake channel.");
+    }
+    await interaction.editReply({content:details.join("\n"),files:swordIntakeChannelId?[]:[file]});
     logger.info({userId:interaction.user.id,input:attachment.name,bytes:result.bytes,duration:result.duration},"D.U.M.-E. edit completed");
    }
   }catch(error){

@@ -59,7 +59,7 @@ function socialHealthEmbeds(health:SocialHealth[],verified:boolean){
   .setColor(all?0x22c55e:0xf59e0b)
   .setTitle(all?"🎉 You're connected. Let's make something.":"Your social connection status")
   .setDescription(all
-   ?"**All systems go!** Your creator accounts are linked to S.W.O.R.D. and ready for the next publishing setup step.\n\n✨ Three platforms. One command centre."
+   ?"**All systems go!** Your creator accounts are linked to ULTRON and ready for the next publishing setup step.\n\n✨ Three platforms. One command centre."
    :"Here's the live connection check. Complete any outstanding sign-ins and refresh to update your status.")
   .setFooter({text:verified?"LIVE CHECK • Composio connection status":"ULTRON • Connection health"});
  const cards=health.map(item=>{
@@ -70,8 +70,8 @@ function socialHealthEmbeds(health:SocialHealth[],verified:boolean){
   const embed=new EmbedBuilder().setColor(connected?0x22c55e:pending?0xf59e0b:0x64748b)
    .setTitle((connected?"✅ ":"")+config.emoji+"  "+config.label+"  |  "+title)
    .setDescription(connected
-    ?"Your account is securely linked.\n"+(item.alias?"**Account:** "+item.alias:"**S.W.O.R.D. connection active**")
-    :pending?"Finish the open sign-in window, then refresh this check.":"Reconnect this platform to enable S.W.O.R.D. access.")
+    ?"Your account is securely linked.\n"+(item.alias?"**Account:** "+item.alias:"**ULTRON connection active**")
+    :pending?"Finish the open sign-in window, then refresh this check.":"Reconnect this platform to enable ULTRON access.")
    .setFooter({text:"ULTRON • "+(connected?"Connection verified":"Connection check")});
   if(config.icon)embed.setAuthor({name:config.label,iconURL:config.icon});
   return embed;
@@ -80,7 +80,7 @@ function socialHealthEmbeds(health:SocialHealth[],verified:boolean){
 }
 
 type IngestArgs={prisma:any;storageDir:string;botToken?:string;channelId?:string;maxBytes:number;logger:any;composioApiKey?:string;appBaseUrl:string};
-export async function startDiscordIngest(args:IngestArgs){
+export async function startUltronBot(args:IngestArgs){
  if(!args.botToken||!args.channelId){args.logger.info("Discord intake disabled: bot token or channel ID not configured");return;}
  const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent],partials:[Partials.Channel]});
  client.on("messageCreate",async message=>{
@@ -112,11 +112,11 @@ export async function startDiscordIngest(args:IngestArgs){
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:publish-youtube:"+job.id).setLabel("Upload YouTube (Private)").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:publish-instagram:"+job.id).setLabel("Publish Instagram Reel").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:publish-tiktok:"+job.id).setLabel("Publish TikTok").setStyle(ButtonStyle.Primary))
     ];
-    await message.reply({content:"S.W.O.R.D. received **"+original+"** and added it to your publishing queue. Would you like me to generate a caption?",components:controls});
+    await message.reply({content:"ULTRON received **"+original+"** and added it to your publishing queue. Would you like me to generate a caption?",components:controls});
    }catch(error){
     await unlink(tempPath).catch(()=>{});
     args.logger.error(error,"Discord media intake failed");
-    await message.reply("S.W.O.R.D. couldn't ingest that file. Check the dashboard activity log and try again.");
+    await message.reply("ULTRON couldn't ingest that file. Check the dashboard activity log and try again.");
    }
   }
  });
@@ -124,22 +124,22 @@ export async function startDiscordIngest(args:IngestArgs){
   args.logger.info({bot:client.user?.tag,channelId:args.channelId},"Discord intake connected");
   try{
    const commands=[
-    new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by S.W.O.R.D."),
+    new SlashCommandBuilder().setName("queue").setDescription("Show the latest videos received by ULTRON"),
     new SlashCommandBuilder().setName("queue-clear").setDescription("Remove unwanted queued videos without affecting published records"),
     new SlashCommandBuilder().setName("connect-socials").setDescription("Connect or reuse your saved Instagram, TikTok and YouTube accounts"),
     new SlashCommandBuilder().setName("social-status").setDescription("Check whether your Instagram, TikTok and YouTube accounts are connected"),
     new SlashCommandBuilder().setName("ultron-status").setDescription("Check ULTRON intake and queue status"),
-    new SlashCommandBuilder().setName("ultron-help").setDescription("Show S.W.O.R.D. commands and upload instructions")
+    new SlashCommandBuilder().setName("ultron-help").setDescription("Show ULTRON upload commands and instructions")
    ].map(x=>x.toJSON());
    const rest=new REST({version:"10"}).setToken(args.botToken!);
    await rest.put(Routes.applicationCommands(client.user!.id),{body:commands});
    args.logger.info("ULTRON Discord slash commands registered");
-  }catch(error){args.logger.error(error,"Could not register S.W.O.R.D. slash commands");}
+  }catch(error){args.logger.error(error,"Could not register ULTRON slash commands");}
  });
  client.on("interactionCreate",async interaction=>{
   try{
    if(interaction.isButton()&&interaction.customId==="sword:connections:verify"){
-    if(!interaction.inGuild()||!interaction.guildId){await interaction.reply({content:"Run this inside your S.W.O.R.D. server.",ephemeral:true});return;}
+    if(!interaction.inGuild()||!interaction.guildId){await interaction.reply({content:"Run this inside your ULTRON server.",ephemeral:true});return;}
     if(!args.composioApiKey){await interaction.reply({content:"Connection checks are unavailable because Composio is not configured.",ephemeral:true});return;}
     await interaction.deferReply({ephemeral:true});
     const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
@@ -178,7 +178,7 @@ export async function startDiscordIngest(args:IngestArgs){
      await interaction.showModal(modal);return;
     }
     if(action==="publish-youtube"){
-     if(!args.composioApiKey){await interaction.reply({content:"YouTube publishing is not configured on S.W.O.R.D. (missing Composio project key).",ephemeral:true});return;}
+     if(!args.composioApiKey){await interaction.reply({content:"YouTube publishing is not configured on ULTRON (missing Composio project key).",ephemeral:true});return;}
      if(!job.ownerDiscordUserId||!job.ownerGuildId){await interaction.reply({content:"This video has no Discord owner identity, so I can't safely select the right YouTube account.",ephemeral:true});return;}
      await interaction.deferReply({ephemeral:true});
      const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
@@ -195,8 +195,8 @@ export async function startDiscordIngest(args:IngestArgs){
      if(!putUrl||!s3key)throw new Error("Composio did not return a usable file upload reference.");
      const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:bytes,signal:AbortSignal.timeout(120000)});
      if(!uploaded.ok)throw new Error("Composio storage upload failed ("+uploaded.status+").");
-     const title=job.originalFileName.replace(/\\.[^.]+$/,"").slice(0,100)||"S.W.O.R.D. private test upload";
-     const executed=await fetch(base+"/tools/execute/YOUTUBE_MULTIPART_UPLOAD_VIDEO",{method:"POST",headers,body:JSON.stringify({user_id:userId,version:"latest",arguments:{title,description:"Private test upload via S.W.O.R.D. Discord workflow.",categoryId:"22",privacyStatus:"private",tags:["S.W.O.R.D.","test upload"],videoFile:{name:job.originalFileName,mimetype:mime,s3key}}}),signal:AbortSignal.timeout(180000)});
+     const title=job.originalFileName.replace(/\\.[^.]+$/,"").slice(0,100)||"ULTRON private test upload";
+     const executed=await fetch(base+"/tools/execute/YOUTUBE_MULTIPART_UPLOAD_VIDEO",{method:"POST",headers,body:JSON.stringify({user_id:userId,version:"latest",arguments:{title,description:"Private test upload via ULTRON Discord workflow.",categoryId:"22",privacyStatus:"private",tags:["ULTRON","test upload"],videoFile:{name:job.originalFileName,mimetype:mime,s3key}}}),signal:AbortSignal.timeout(180000)});
      const result=await executed.json() as any;
      if(!executed.ok)throw new Error("YouTube upload failed ("+executed.status+"): "+JSON.stringify(result).slice(0,900));
      const data=result.data??result;
@@ -208,7 +208,7 @@ export async function startDiscordIngest(args:IngestArgs){
     }
 
     if(action==="publish-instagram"||action==="publish-tiktok"){
-     if(!args.composioApiKey){await interaction.reply({content:"Publishing is unavailable: S.W.O.R.D. has no Composio project key.",ephemeral:true});return;}
+     if(!args.composioApiKey){await interaction.reply({content:"Publishing is unavailable: ULTRON has no Composio project key.",ephemeral:true});return;}
      if(!job.ownerDiscordUserId||!job.ownerGuildId||!interaction.inGuild()||interaction.user.id!==job.ownerDiscordUserId||interaction.guildId!==job.ownerGuildId){await interaction.reply({content:"Only the Discord user who uploaded this video can publish it through their connected accounts.",ephemeral:true});return;}
      if(!job.approved){await interaction.reply({content:"This video has not been approved yet. Press Approve first; no content has been published.",ephemeral:true});return;}
      const selected=JSON.parse(job.targetPlatforms||"[]") as string[];
@@ -216,7 +216,7 @@ export async function startDiscordIngest(args:IngestArgs){
      if(!selected.includes(provider)){await interaction.reply({content:"Select "+(provider==="meta"?"Instagram":"TikTok")+" in the platform selector before publishing.",ephemeral:true});return;}
      const actionNames=provider==="meta"?["instagram.reel.publish"]:["tiktok.video.submit","tiktok.video.complete"];
      const prior=await args.prisma.auditEvent.findFirst({where:{action:{in:actionNames},detail:{contains:jobId}}});
-     if(prior){await interaction.reply({content:"S.W.O.R.D. has already recorded a submission for this platform and video. I won't send a duplicate.",ephemeral:true});return;}
+     if(prior){await interaction.reply({content:"ULTRON has already recorded a submission for this platform and video. I won't send a duplicate.",ephemeral:true});return;}
      if(job.status==="processing"){await interaction.reply({content:"This video is already processing on a platform. Wait for its result before starting another upload.",ephemeral:true});return;}
      await interaction.deferReply({ephemeral:true});
      const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
@@ -269,7 +269,7 @@ export async function startDiscordIngest(args:IngestArgs){
       await (interaction as any).editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Public**\\nPublish ID: "+publishId});return;
      }
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"processing",error:null}});
-     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Public**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
+     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Public**\\nPublish ID: "+publishId+"\\nULTRON has not retried the upload, to prevent duplicates."});return;
 
     }
     if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Choose **Publish Instagram Reel** or **Publish TikTok** when you are ready to publish.",ephemeral:true});return;}
@@ -291,7 +291,7 @@ export async function startDiscordIngest(args:IngestArgs){
    }
    if(!interaction.isChatInputCommand())return;
    if(interaction.commandName==="social-status"){
-    if(!interaction.inGuild()||!interaction.guildId){await interaction.reply({content:"Run this inside your S.W.O.R.D. server.",ephemeral:true});return;}
+    if(!interaction.inGuild()||!interaction.guildId){await interaction.reply({content:"Run this inside your ULTRON server.",ephemeral:true});return;}
     if(!args.composioApiKey){await interaction.reply({content:"Connection checks are unavailable because Composio is not configured.",ephemeral:true});return;}
     await interaction.deferReply({ephemeral:true});
     const health=await getSocialHealth(args.composioApiKey,"sword:"+interaction.guildId+":"+interaction.user.id);
@@ -329,7 +329,7 @@ export async function startDiscordIngest(args:IngestArgs){
      const active=matching.find((x:any)=>String(x.status??"").toUpperCase()==="ACTIVE"&&!x.is_disabled&&!x.isDisabled);
      if(active){
       const alias=active.alias?" ("+active.alias+")":"";
-      rows.push("- **"+toolkit.toUpperCase()+"** - already connected"+alias+". S.W.O.R.D. will reuse the saved connection; no login needed.");
+      rows.push("- **"+toolkit.toUpperCase()+"** - already connected"+alias+". ULTRON will reuse the saved connection; no login needed.");
       continue;
      }
      const pending=matching.find((x:any)=>["INITIATED","INITIALIZING"].includes(String(x.status??"").toUpperCase()));
@@ -368,7 +368,7 @@ export async function startDiscordIngest(args:IngestArgs){
      .setTitle("Connect your social accounts")
      .setDescription("Choose the platform card below to connect your creator account. Each link opens that platform's own sign-in and permission screen.")
      .addFields(
-      {name:"🔐 Connections are tied to your Discord user",value:"This is about **who owns the S.W.O.R.D. connection**, not whether your Instagram, TikTok or YouTube profile is private. Your social profiles can remain public. Tina should run **/connect-socials** from her own Discord account so her connections stay separate from yours.",inline:false},
+      {name:"🔐 Connections are tied to your Discord user",value:"This is about **who owns the ULTRON connection**, not whether your Instagram, TikTok or YouTube profile is private. Your social profiles can remain public. Tina should run **/connect-socials** from her own Discord account so her connections stay separate from yours.",inline:false},
       {name:"What to do",value:"1. Open each platform link.\n2. Sign in to the correct creator account.\n3. Approve the requested permissions.\n4. Return to Discord and verify.\n\n**Note:** Connecting accounts does not itself enable publishing or scheduling; those require separate permission and capability checks.",inline:false}
      )
      .setFooter({text:"ULTRON • Social account setup"});
@@ -401,12 +401,12 @@ export async function startDiscordIngest(args:IngestArgs){
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+jobs[0].id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:analytics:"+jobs[0].id).setLabel("View analytics").setStyle(ButtonStyle.Primary)),
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:publish-instagram:"+jobs[0].id).setLabel("Publish Instagram Reel").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:publish-tiktok:"+jobs[0].id).setLabel("Publish TikTok").setStyle(ButtonStyle.Primary))
     ]:[];
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("S.W.O.R.D. publishing queue").setDescription(description).setFooter({text:"Controls apply to the newest video. Approval and scheduling do not publish automatically."})],components});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("ULTRON publishing queue").setDescription(description).setFooter({text:"Controls apply to the newest video. Approval and scheduling do not publish automatically."})],components});return;
    }
   }catch(error){
-   args.logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:undefined,userId:interaction.user?.id},"S.W.O.R.D. interaction failed");
+   args.logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:undefined,userId:interaction.user?.id},"ULTRON interaction failed");
    if(interaction.isRepliable()){
-    const message="S.W.O.R.D. couldn't complete that action: "+(error instanceof Error?error.message:"Unexpected error").slice(0,1200);
+    const message="ULTRON couldn't complete that action: "+(error instanceof Error?error.message:"Unexpected error").slice(0,1200);
     if(interaction.deferred)await interaction.editReply({content:message}).catch(e=>args.logger.error(e,"Could not edit deferred Discord interaction"));
     else if(interaction.replied)await interaction.followUp({content:message,ephemeral:true}).catch(()=>{});
     else await interaction.reply({content:message,ephemeral:true}).catch(()=>{});

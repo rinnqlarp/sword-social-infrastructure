@@ -25,30 +25,30 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiAp
   if(!interaction.isChatInputCommand())return;
   try{
    if(interaction.commandName==="dume-status"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** "+(openAiApiKey?"Automatic transcription enabled":"OPENAI_API_KEY missing — subtitles disabled")+"\n**Output:** MP4, 1080 × 1920, 60fps") ]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** "+(openAiApiKey?"Automatic transcription enabled":"OPENAI_API_KEY missing — subtitles disabled")+"\n**Output:** MP4, 1080 × 1920, 60fps")]});return;
    }
    if(interaction.commandName==="dume-help"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. will trim long silent gaps, crop to vertical 9:16, normalise audio and export H.264 at 1080 × 1920 / 60fps. If OPENAI_API_KEY is configured, it will transcribe and burn in bold Dosis subtitles.\n\nFor your first test, upload the original recording here. Download the finished MP4 and send it to ULTRON's existing upload channel.") ]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. will trim long silent gaps, crop to vertical 9:16, normalise audio and export H.264 at 1080 × 1920 / 60fps. If OPENAI_API_KEY is configured, it will transcribe and burn in bold Dosis subtitles.\n\nFor your first test, upload the original recording here. Download the finished MP4 and send it to S.W.O.R.D.'s existing upload channel.")]});return;
    }
    if(interaction.commandName==="edit"){
     const attachment=interaction.options.getAttachment("video",true);
     const ext=extname(attachment.name||"video.mp4").toLowerCase();
     if(![".mp4",".mov",".m4v",".webm"].includes(ext)){await interaction.reply({content:"Please attach an MP4, MOV, M4V or WEBM video.",ephemeral:true});return;}
-    const limit=Math.min(maxBytes,500*MB);
-    if(attachment.size>limit){await interaction.reply({content:"That video is too large. D.U.M.-E. accepts up to "+Math.round(limit/MB)+" MB for this first version.",ephemeral:true});return;}
+    const limit=Math.min(maxBytes,500*MB,interaction.attachmentSizeLimit??25*MB);
+    if(attachment.size>limit){await interaction.reply({content:"That video is too large. This server currently allows "+Math.round(limit/MB)+" MB per Discord attachment for D.U.M.-E.",ephemeral:true});return;}
     await interaction.deferReply();
     const jobDir=join(storageDir,"dume","incoming");await mkdir(jobDir,{recursive:true});
     const source=join(jobDir,randomUUID()+ext);
     const response=await fetch(attachment.url);
     if(!response.ok)throw new Error("Discord could not provide the uploaded video file.");
     const bytes=Buffer.from(await response.arrayBuffer());
-    if(bytes.length>limit)throw new Error("The downloaded video exceeds the D.U.M.-E. upload limit.");
+    if(bytes.length>limit)throw new Error("The downloaded video exceeds the Discord attachment limit.");
     await writeFile(source,bytes);
     await interaction.editReply("**D.U.M.-E. has your footage.**\nChecking the audio, removing long pauses and building the vertical export now. This may take a few minutes.");
     const result=await editVideo(source,storageDir,openAiApiKey);
-    const maxDiscord=interaction.guild?.maximumUploadLimit??25*MB;
+    const maxDiscord=interaction.attachmentSizeLimit??25*MB;
     if(result.bytes>maxDiscord){
-     await interaction.editReply({content:"**The edit finished, but the MP4 is too large to attach in this Discord server.**\nFile size: "+(result.bytes/MB).toFixed(1)+" MB. The export is saved on the Render persistent disk; increase the server upload limit or add a secure download route before delivery."});
+     await interaction.editReply({content:"**The edit finished, but the MP4 is too large to attach in this Discord server.**\nFile size: "+(result.bytes/MB).toFixed(1)+" MB. The export is saved on the Render persistent disk; a secure download link will be added to the next delivery step."});
      return;
     }
     const file=new AttachmentBuilder(result.filePath,{name:"DUME-edited-"+basename(attachment.name||"video").replace(/\.[^.]+$/,"")+".mp4"});
@@ -59,7 +59,7 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiAp
      "Silence removed: "+fmt(result.removedSeconds),
      "Subtitles: "+(result.subtitles?"Burned in":"Not added — configure OPENAI_API_KEY"),
      "Format: MP4 · H.264 · 1080 × 1920 · 60fps",
-     "Next: download this MP4 and upload it to ULTRON."
+     "Next: download this MP4 and upload it to S.W.O.R.D."
     ].join("\n");
     await interaction.editReply({content:details,files:[file]});
     logger.info({userId:interaction.user.id,input:attachment.name,bytes:result.bytes,duration:result.duration},"D.U.M.-E. edit completed");

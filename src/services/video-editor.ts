@@ -65,7 +65,7 @@ async function transcribeAndSubtitle(video:string,workDir:string):Promise<boolea
  return true;
 }
 export type EditResult={filePath:string;duration:number;inputDuration:number;removedSeconds:number;subtitles:boolean;bytes:number};
-export type EditOptions={removeSilence:boolean;subtitles:boolean;gifPath?:string;videoPath?:string;audioPath?:string;overlayStart:number;overlayDuration:number};
+export type EditOptions={removeSilence:boolean;subtitles:boolean;gifPath?:string;videoPath?:string;audioPath?:string;overlayStart?:number;overlayDuration?:number};
 async function applyOverlays(video:string,workDir:string,options:EditOptions){
  if(!options.gifPath&&!options.videoPath&&!options.audioPath)return;
  const output=join(workDir,"overlays.mp4"),start=Math.max(0,options.overlayStart??0),end=start+Math.max(0.5,options.overlayDuration??8);

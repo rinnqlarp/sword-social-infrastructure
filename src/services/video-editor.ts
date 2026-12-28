@@ -60,7 +60,7 @@ async function transcribeAndSubtitle(video:string,workDir:string,apiKey?:string)
  const audio=join(workDir,"speech.mp3");
  await run("ffmpeg",["-y","-i",video,"-vn","-ac","1","-ar","16000","-b:a","64k",audio]);
  const info=await stat(audio);if(info.size>24*1024*1024)throw new Error("The extracted audio is too large for automatic subtitle transcription. The edited video was still rendered.");
- const form=new FormData();form.append("file",new Blob([await readFile(audio)]), "speech.mp3");form.append("model","whisper-1");form.append("response_format","verbose_json");
+ const form=new FormData();const audioBytes=await readFile(audio);const audioBuffer=audioBytes.buffer.slice(audioBytes.byteOffset,audioBytes.byteOffset+audioBytes.byteLength) as ArrayBuffer;form.append("file",new Blob([audioBuffer]), "speech.mp3");form.append("model","whisper-1");form.append("response_format","verbose_json");
  const response=await fetch("https://api.openai.com/v1/audio/transcriptions",{method:"POST",headers:{Authorization:"Bearer "+apiKey},body:form});
  if(!response.ok)throw new Error("Automatic subtitle transcription failed: "+(await response.text()).slice(0,500));
  const data=await response.json() as {segments?:Array<{start:number;end:number;text:string}>};

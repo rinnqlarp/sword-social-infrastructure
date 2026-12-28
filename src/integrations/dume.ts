@@ -1,0 +1,78 @@
+import {Client,GatewayIntentBits,REST,Routes,SlashCommandBuilder,EmbedBuilder,AttachmentBuilder} from "discord.js";
+import {mkdir,writeFile} from "node:fs/promises";
+import {join,basename,extname} from "node:path";
+import {randomUUID} from "node:crypto";
+import {editVideo} from "../services/video-editor.js";
+
+type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number;openAiApiKey?:string};
+const MB=1024*1024;
+const fmt=(seconds:number)=>{const m=Math.floor(seconds/60),s=Math.round(seconds%60);return m+"m "+String(s).padStart(2,"0")+"s";};
+export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiApiKey}:DumeArgs){
+ if(!botToken){logger.warn("D.U.M.-E. disabled: DUME_BOT_TOKEN is not configured");return null;}
+ const client=new Client({intents:[GatewayIntentBits.Guilds]});
+ client.once("ready",async()=>{
+  logger.info({bot:client.user?.tag},"D.U.M.-E. editing bot connected");
+  const commands=[
+   new SlashCommandBuilder().setName("edit").setDescription("Edit a video and return an upload-ready MP4")
+    .addAttachmentOption(option=>option.setName("video").setDescription("The original video to edit").setRequired(true)),
+   new SlashCommandBuilder().setName("dume-status").setDescription("Check D.U.M.-E. editing pipeline readiness"),
+   new SlashCommandBuilder().setName("dume-help").setDescription("Show D.U.M.-E. video editing instructions")
+  ].map(command=>command.toJSON());
+  try{await new REST({version:"10"}).setToken(botToken).put(Routes.applicationCommands(client.user!.id),{body:commands});logger.info("D.U.M.-E. slash commands registered");}
+  catch(error){logger.error(error,"Could not register D.U.M.-E. slash commands");}
+ });
+ client.on("interactionCreate",async interaction=>{
+  if(!interaction.isChatInputCommand())return;
+  try{
+   if(interaction.commandName==="dume-status"){
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** "+(openAiApiKey?"Automatic transcription enabled":"OPENAI_API_KEY missing — subtitles disabled")+"\n**Output:** MP4, 1080 × 1920, 60fps")]});return;
+   }
+   if(interaction.commandName==="dume-help"){
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. will trim long silent gaps, crop to vertical 9:16, normalise audio and export H.264 at 1080 × 1920 / 60fps. If OPENAI_API_KEY is configured, it will transcribe and burn in bold Dosis subtitles.\n\nFor your first test, upload the original recording here. Download the finished MP4 and send it to S.W.O.R.D.'s existing upload channel.")]});return;
+   }
+   if(interaction.commandName==="edit"){
+    const attachment=interaction.options.getAttachment("video",true);
+    const ext=extname(attachment.name||"video.mp4").toLowerCase();
+    if(![".mp4",".mov",".m4v",".webm"].includes(ext)){await interaction.reply({content:"Please attach an MP4, MOV, M4V or WEBM video.",ephemeral:true});return;}
+    const limit=Math.min(maxBytes,500*MB,interaction.attachmentSizeLimit??25*MB);
+    if(attachment.size>limit){await interaction.reply({content:"That video is too large. This server currently allows "+Math.round(limit/MB)+" MB per Discord attachment for D.U.M.-E.",ephemeral:true});return;}
+    await interaction.deferReply();
+    const jobDir=join(storageDir,"dume","incoming");await mkdir(jobDir,{recursive:true});
+    const source=join(jobDir,randomUUID()+ext);
+    const response=await fetch(attachment.url);
+    if(!response.ok)throw new Error("Discord could not provide the uploaded video file.");
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if(bytes.length>limit)throw new Error("The downloaded video exceeds the Discord attachment limit.");
+    await writeFile(source,bytes);
+    await interaction.editReply("**D.U.M.-E. has your footage.**\nChecking the audio, removing long pauses and building the vertical export now. This may take a few minutes.");
+    const result=await editVideo(source,storageDir,openAiApiKey);
+    const maxDiscord=interaction.attachmentSizeLimit??25*MB;
+    if(result.bytes>maxDiscord){
+     await interaction.editReply({content:"**The edit finished, but the MP4 is too large to attach in this Discord server.**\nFile size: "+(result.bytes/MB).toFixed(1)+" MB. The export is saved on the Render persistent disk; a secure download link will be added to the next delivery step."});
+     return;
+    }
+    const file=new AttachmentBuilder(result.filePath,{name:"DUME-edited-"+basename(attachment.name||"video").replace(/\.[^.]+$/,"")+".mp4"});
+    const details=[
+     "**D.U.M.-E. export complete.**",
+     "Original duration: "+fmt(result.inputDuration),
+     "Edited duration: "+fmt(result.duration),
+     "Silence removed: "+fmt(result.removedSeconds),
+     "Subtitles: "+(result.subtitles?"Burned in":"Not added — configure OPENAI_API_KEY"),
+     "Format: MP4 · H.264 · 1080 × 1920 · 60fps",
+     "Next: download this MP4 and upload it to S.W.O.R.D."
+    ].join("\n");
+    await interaction.editReply({content:details,files:[file]});
+    logger.info({userId:interaction.user.id,input:attachment.name,bytes:result.bytes,duration:result.duration},"D.U.M.-E. edit completed");
+   }
+  }catch(error){
+   logger.error({error,command:interaction.commandName},"D.U.M.-E. interaction failed");
+   const message="D.U.M.-E. couldn't finish that edit: "+(error instanceof Error?error.message:"Unknown error");
+   if(interaction.isRepliable()){
+    if(interaction.deferred)await interaction.editReply({content:message}).catch(()=>{});
+    else if(interaction.replied)await interaction.followUp({content:message,ephemeral:true}).catch(()=>{});
+    else await interaction.reply({content:message,ephemeral:true}).catch(()=>{});
+   }
+  }
+ });
+ await client.login(botToken);return client;
+}

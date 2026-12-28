@@ -1,0 +1,29 @@
+name: D.U.M.-E. Docker build
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'render.yaml'
+      - 'src/**'
+      - 'package*.json'
+      - '.github/workflows/dume-docker-build.yml'
+  push:
+    branches: [feature/dume-editor-mvp]
+    paths:
+      - 'Dockerfile'
+      - 'render.yaml'
+      - 'src/**'
+      - 'package*.json'
+      - '.github/workflows/dume-docker-build.yml'
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: dume-editor:ci

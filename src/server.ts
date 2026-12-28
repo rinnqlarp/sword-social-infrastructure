@@ -49,5 +49,5 @@ app.get("/accounts",{preHandler:requireAdmin},async()=>({accounts:await prisma.s
 app.post<{Params:{provider:string}}>("/publish/:provider",{preHandler:requireAdmin},async(req,reply)=>{if(!(req.params.provider in adapters))return reply.code(404).send({error:"Unsupported provider"});return reply.code(501).send({error:"Publishing disabled until provider-specific media workflows and compliance tests are complete"});});
 app.addHook("onClose",async()=>{await prisma.$disconnect();});await mkdir(config.STORAGE_DIR,{recursive:true});
 await startDiscordIngest({prisma,storageDir:config.STORAGE_DIR,botToken:config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});
-await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log,storageDir:config.STORAGE_DIR,maxBytes:config.MAX_UPLOAD_BYTES,openAiApiKey:config.OPENAI_API_KEY});
+await startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log,storageDir:config.STORAGE_DIR,maxBytes:config.MAX_UPLOAD_BYTES});
 await app.listen({host:config.HOST,port:config.PORT});

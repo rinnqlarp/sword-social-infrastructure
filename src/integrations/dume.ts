@@ -2,32 +2,40 @@ import {Client,GatewayIntentBits,REST,Routes,SlashCommandBuilder,EmbedBuilder,At
 import {mkdir,writeFile} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
 import {randomUUID} from "node:crypto";
-import {editVideo} from "../services/video-editor.js";
+import {editVideo,EditOptions} from "../services/video-editor.js";
 
 type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number};
-type EditOptions={removeSilence:boolean;subtitles:boolean;gifPath?:string;videoPath?:string;audioPath?:string;overlayStart:number;overlayDuration:number};
-type PendingEdit={userId:string;source:string;filename:string;options:EditOptions};
+type PendingEdit={userId:string;source:string;filename:string;options:EditOptions;inputDuration?:number};
 const pending=new Map<string,PendingEdit>();
-async function downloadAsset(url:string,path:string,limit:number){const response=await fetch(url);if(!response.ok)throw new Error("Discord could not provide an overlay asset.");const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>limit)throw new Error("An overlay asset exceeds the upload limit.");await writeFile(path,bytes);}
 const MB=1024*1024;
-const fmt=(seconds:number)=>{const m=Math.floor(seconds/60),s=Math.round(seconds%60);return m+"m "+String(s).padStart(2,"0")+"s";};
-const controls=(id:string,options:EditOptions)=>[
- new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("dume:silence:"+id).setPlaceholder("Silence removal: "+(options.removeSilence?"On":"Off")).addOptions({label:"Remove long pauses",value:"on",description:"Tighten the edit by removing long silent gaps",default:options.removeSilence},{label:"Keep original pauses",value:"off",description:"Preserve the original timing",default:!options.removeSilence})),
- new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("dume:captions:"+id).setPlaceholder("Subtitles: "+(options.subtitles?"On":"Off")).addOptions({label:"Burn in subtitles",value:"on",description:"Generate captions locally with Whisper",default:options.subtitles},{label:"No subtitles",value:"off",description:"Export without burned-in captions",default:!options.subtitles})),
+const fmt=(s:number)=>Math.floor(s/60)+"m "+String(Math.round(s%60)).padStart(2,"0")+"s";
+async function downloadAsset(url:string,path:string,limit:number){const r=await fetch(url);if(!r.ok)throw new Error("Discord could not provide an overlay asset.");const b=Buffer.from(await r.arrayBuffer());if(b.length>limit)throw new Error("An overlay asset exceeds the upload limit.");await writeFile(path,b);}
+const controls=(id:string,o:EditOptions)=>[
+ new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("dume:silence:"+id).setPlaceholder("Silence removal: "+(o.removeSilence?"On":"Off")).addOptions({label:"Remove long pauses",value:"on",default:o.removeSilence},{label:"Keep original pauses",value:"off",default:!o.removeSilence})),
+ new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("dume:captions:"+id).setPlaceholder("Subtitles: "+(o.subtitles?"On":"Off")).addOptions({label:"Burn in subtitles",value:"on",default:o.subtitles},{label:"No subtitles",value:"off",default:!o.subtitles})),
  new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("dume:confirm:"+id).setLabel("Confirm and edit").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("dume:cancel:"+id).setLabel("Cancel").setStyle(ButtonStyle.Secondary))
 ];
+function statusEmbed(stage:string,detail:string,percent:number,elapsed:number,eta:number|null){
+ const blocks=Math.max(0,Math.min(20,Math.round(percent/5)));
+ const bar="█".repeat(blocks)+"░".repeat(20-blocks);
+ return new EmbedBuilder().setColor(0x7c3aed).setTitle("D.U.M.-E. | EDITING IN PROGRESS")
+  .setDescription("**"+stage+"**\n"+detail+"\n\n`"+bar+"` **"+Math.round(percent)+"%**")
+  .addFields({name:"Elapsed",value:fmt(elapsed),inline:true},{name:"Estimated remaining",value:eta===null?"Calculating…":fmt(eta),inline:true})
+  .setFooter({text:"D.U.M.-E. • Render status updates as each stage completes"});
+}
 export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArgs){
  if(!botToken){logger.warn("D.U.M.-E. disabled: DUME_BOT_TOKEN is not configured");return null;}
  const client=new Client({intents:[GatewayIntentBits.Guilds]});
  client.once("ready",async()=>{
   logger.info({bot:client.user?.tag},"D.U.M.-E. editing bot connected");
   const commands=[
-   new SlashCommandBuilder().setName("edit").setDescription("Start an interactive D.U.M.-E. editing job").addAttachmentOption(o=>o.setName("video").setDescription("Original recording").setRequired(true))
+   new SlashCommandBuilder().setName("edit").setDescription("Start an interactive D.U.M.-E. editing job")
+    .addAttachmentOption(o=>o.setName("video").setDescription("Original recording").setRequired(true))
     .addAttachmentOption(o=>o.setName("gif").setDescription("Optional GIF overlay").setRequired(false))
     .addAttachmentOption(o=>o.setName("overlay_video").setDescription("Optional video overlay").setRequired(false))
-    .addAttachmentOption(o=>o.setName("overlay_audio").setDescription("Optional audio or music overlay").setRequired(false))
-    .addNumberOption(o=>o.setName("overlay_start").setDescription("Overlay start time in seconds (default 0)").setMinValue(0).setMaxValue(1800).setRequired(false))
-    .addNumberOption(o=>o.setName("overlay_duration").setDescription("Overlay duration in seconds (default 8)").setMinValue(0.5).setMaxValue(1800).setRequired(false)),
+    .addAttachmentOption(o=>o.setName("overlay_audio").setDescription("Optional audio overlay").setRequired(false))
+    .addNumberOption(o=>o.setName("overlay_start").setDescription("Overlay start time in seconds").setMinValue(0).setMaxValue(1800).setRequired(false))
+    .addNumberOption(o=>o.setName("overlay_duration").setDescription("Overlay duration in seconds").setMinValue(0.5).setMaxValue(1800).setRequired(false)),
    new SlashCommandBuilder().setName("dume-status").setDescription("Check D.U.M.-E. editing pipeline readiness"),
    new SlashCommandBuilder().setName("dume-help").setDescription("Show D.U.M.-E. video editing instructions")
   ].map(c=>c.toJSON());
@@ -38,54 +46,49 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
   try{
    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("dume:")){
     const [,kind,id]=interaction.customId.split(":");const job=pending.get(id);
-    if(!job||job.userId!==interaction.user.id){await interaction.reply({content:"This editing session has expired or belongs to another user. Run /edit again.",ephemeral:true});return;}
-    const enabled=interaction.values[0]==="on";
-    if(kind==="silence")job.options.removeSilence=enabled;
-    if(kind==="captions")job.options.subtitles=enabled;
-    await interaction.update({content:"**Editing options updated.** Review your choices, then confirm when ready.",components:controls(id,job.options)});return;
+    if(!job||job.userId!==interaction.user.id){await interaction.reply({content:"This editing session has expired. Run /edit again.",ephemeral:true});return;}
+    const on=interaction.values[0]==="on";if(kind==="silence")job.options.removeSilence=on;if(kind==="captions")job.options.subtitles=on;
+    await interaction.update({content:"**Editing options updated.** Confirm when ready.",components:controls(id,job.options)});return;
    }
    if(interaction.isButton()&&interaction.customId.startsWith("dume:")){
     const [,action,id]=interaction.customId.split(":");const job=pending.get(id);
-    if(!job||job.userId!==interaction.user.id){await interaction.reply({content:"This editing session has expired or belongs to another user. Run /edit again.",ephemeral:true});return;}
-    if(action==="cancel"){pending.delete(id);await interaction.update({content:"Editing job cancelled. Your original upload has not been changed.",components:[]});return;}
+    if(!job||job.userId!==interaction.user.id){await interaction.reply({content:"This editing session has expired. Run /edit again.",ephemeral:true});return;}
+    if(action==="cancel"){pending.delete(id);await interaction.update({content:"Editing cancelled. Your original upload is unchanged.",components:[]});return;}
     if(action==="confirm"){
-     pending.delete(id);await interaction.update({content:"**D.U.M.-E. confirmed your edit.** Rendering with your selected settings now. The first local Whisper run may take longer while its model downloads.",components:[]});
-     const result=await editVideo(job.source,storageDir,job.options);
-     const maxDiscord=interaction.attachmentSizeLimit??25*MB;
-     if(result.bytes>maxDiscord){await interaction.followUp({content:"The edit completed, but the MP4 is "+(result.bytes/MB).toFixed(1)+" MB and exceeds this server's attachment limit. The export is saved on Render storage; secure delivery is not yet configured."});return;}
-     const file=new AttachmentBuilder(result.filePath,{name:"DUME-edited-"+basename(job.filename).replace(/\.[^.]+$/,"")+".mp4"});
-     await interaction.followUp({content:["**D.U.M.-E. export complete.**","Original: "+fmt(result.inputDuration),"Edited: "+fmt(result.duration),"Silence removal: "+(job.options.removeSilence?"On":"Off"),"Subtitles: "+(result.subtitles?"Burned in using local Whisper":"Off / no speech detected"),"Format: MP4 · H.264 · 1080 × 1920 · 60fps"].join("\n"),files:[file]});
-     logger.info({userId:job.userId,input:job.filename,bytes:result.bytes},"D.U.M.-E. edit completed");return;
+     pending.delete(id);await interaction.update({content:"**D.U.M.-E. job accepted.** Preparing your editing status screen…",components:[]});
+     const started=Date.now();let lastPercent=0;let currentStage="Preparing media";
+     const etaFor=(pct:number)=>pct>0?Math.max(0,Math.round((Date.now()-started)/1000*(100-pct)/pct)):null;
+     const update=async(stage:string,detail:string,pct:number)=>{currentStage=stage;lastPercent=Math.max(lastPercent,pct);await interaction.editReply({embeds:[statusEmbed(stage,detail,lastPercent,(Date.now()-started)/1000,etaFor(lastPercent))]}).catch(()=>{});};
+     await update("Preparing source","Checking video streams and edit settings.",5);
+     try{
+      const result=await editVideo(job.source,storageDir,job.options,async(stage,detail,pct)=>update(stage,detail,pct));
+      const maxDiscord=interaction.attachmentSizeLimit??25*MB;
+      if(result.bytes>maxDiscord){await interaction.editReply({content:"**D.U.M.-E. finished processing, but Discord's file limit prevents attaching the MP4.** File size: "+(result.bytes/MB).toFixed(1)+" MB. The export is saved on Render storage; secure download delivery still needs implementing.",embeds:[],components:[]});return;}
+      const file=new AttachmentBuilder(result.filePath,{name:"DUME-edited-"+basename(job.filename).replace(/\.[^.]+$/,"")+".mp4"});
+      const total=(Date.now()-started)/1000;
+      await interaction.editReply({content:"<a:success:0> **D.U.M.-E. | EDIT COMPLETE**\nYour video has been processed successfully.\n\n**Production report**\nOriginal duration: "+fmt(result.inputDuration)+"\nFinal duration: "+fmt(result.duration)+"\nSilence removed: "+fmt(result.removedSeconds)+"\nSubtitles: "+(result.subtitles?"Burned in":"Off / no speech detected")+"\nGIF overlay: "+(job.options.gifPath?"Applied":"None")+"\nVideo overlay: "+(job.options.videoPath?"Applied":"None")+"\nAudio overlay: "+(job.options.audioPath?"Mixed":"None")+"\nProcessing time: "+fmt(total)+"\nExport: MP4 · H.264 · 1080 × 1920 · 60fps",embeds:[],components:[],files:[file]});
+      logger.info({userId:job.userId,input:job.filename,bytes:result.bytes,duration:result.duration},"D.U.M.-E. edit completed");return;
+     }catch(error){await interaction.editReply({content:"**D.U.M.-E. | EDIT FAILED**\n"+(error instanceof Error?error.message:"Unknown error")+"\nYour original upload is preserved. You can adjust settings and run /edit again.",embeds:[],components:[]}).catch(()=>{});throw error;}
     }
    }
    if(!interaction.isChatInputCommand())return;
-   if(interaction.commandName==="dume-status"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**Editing:** FFmpeg H.264 vertical export\n**Subtitles:** Local faster-whisper (CPU)\n**Output:** MP4, 1080 × 1920, 60fps\n**Workflow:** Interactive edit options before rendering")]});return;
-   }
-   if(interaction.commandName==="dume-help"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Editing studio").setDescription("Use **/edit** with your recording. Choose whether to remove long pauses and whether to burn in local Whisper subtitles, then press **Confirm and edit**. Your original upload is preserved. Attach optional **gif**, **overlay_video** and **overlay_audio** files directly to /edit. Use overlay_start and overlay_duration to set timing. GIF/video overlays appear centred near the bottom; audio is mixed into the original track.") ]});return;
-   }
+   if(interaction.commandName==="dume-status"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("Discord online · FFmpeg available · Local faster-whisper · H.264 vertical export · interactive edit wizard") ]});return;}
+   if(interaction.commandName==="dume-help"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Editing studio").setDescription("Use /edit with a recording. Add optional GIF, video and audio attachments and timing, choose silence removal and subtitles, then confirm. D.U.M.-E. displays a live production status screen and returns the finished MP4 in Discord.") ]});return;}
    if(interaction.commandName==="edit"){
-    const attachment=interaction.options.getAttachment("video",true),ext=extname(attachment.name||"video.mp4").toLowerCase();
-    if(![".mp4",".mov",".m4v",".webm"].includes(ext)){await interaction.reply({content:"Please attach an MP4, MOV, M4V or WEBM video.",ephemeral:true});return;}
-    const limit=Math.min(maxBytes,500*MB,interaction.attachmentSizeLimit??25*MB);
-    if(attachment.size>limit){await interaction.reply({content:"That video is too large. Current Discord upload limit: "+Math.round(limit/MB)+" MB.",ephemeral:true});return;}
-    await interaction.deferReply({ephemeral:true});
-    const dir=join(storageDir,"dume","incoming");await mkdir(dir,{recursive:true});
-    const source=join(dir,randomUUID()+ext),response=await fetch(attachment.url);
-    if(!response.ok)throw new Error("Discord could not provide the uploaded video.");
-    const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>limit)throw new Error("Downloaded video exceeds the Discord attachment limit.");
-    await writeFile(source,bytes);
-    const id=randomUUID().slice(0,12),options={removeSilence:true,subtitles:true};
-    pending.set(id,{userId:interaction.user.id,source,filename:attachment.name||"video.mp4",options});
-    await interaction.editReply({content:"**D.U.M.-E. has received your recording.**\nChoose your edit settings below. Nothing will render until you press **Confirm and edit**.\n\nCurrent defaults: remove long pauses · local Whisper subtitles · vertical H.264 / 60fps.
-    await interaction.editReply({content:"**D.U.M.-E. has received your recording.**\\nChoose your edit settings below. Nothing will render until you press **Confirm and edit**.\\n\\nCurrent defaults: remove long pauses · local Whisper subtitles · vertical H.264 / 60fps.\\nOverlays attached: GIF "+(options.gifPath?"yes":"no")+" · video "+(options.videoPath?"yes":"no")+" · audio "+(options.audioPath?"yes":"no")+". Timing: "+options.overlayStart+"s start, "+options.overlayDuration+"s duration.",components:controls(id,options)});
+    const a=interaction.options.getAttachment("video",true),ext=extname(a.name||"video.mp4").toLowerCase();
+    if(![".mp4",".mov",".m4v",".webm"].includes(ext)){await interaction.reply({content:"Attach MP4, MOV, M4V or WEBM.",ephemeral:true});return;}
+    const limit=Math.min(maxBytes,500*MB,interaction.attachmentSizeLimit??25*MB);if(a.size>limit){await interaction.reply({content:"Video exceeds the current Discord upload limit of "+Math.round(limit/MB)+" MB.",ephemeral:true});return;}
+    await interaction.deferReply({ephemeral:true});const dir=join(storageDir,"dume","incoming");await mkdir(dir,{recursive:true});
+    const source=join(dir,randomUUID()+ext);await downloadAsset(a.url,source,limit);
+    const o:EditOptions={removeSilence:true,subtitles:true,overlayStart:interaction.options.getNumber("overlay_start")??0,overlayDuration:interaction.options.getNumber("overlay_duration")??8};
+    const gif=interaction.options.getAttachment("gif"),video=interaction.options.getAttachment("overlay_video"),audio=interaction.options.getAttachment("overlay_audio"),assetLimit=Math.min(limit,100*MB);
+    if(gif){if(extname(gif.name||"").toLowerCase()!==".gif")throw new Error("gif must be a .gif file.");o.gifPath=join(dir,randomUUID()+".gif");await downloadAsset(gif.url,o.gifPath,assetLimit);}
+    if(video){if(![".mp4",".mov",".m4v",".webm"].includes(extname(video.name||"").toLowerCase()))throw new Error("overlay_video must be MP4, MOV, M4V or WEBM.");o.videoPath=join(dir,randomUUID()+extname(video.name||".mp4").toLowerCase());await downloadAsset(video.url,o.videoPath,assetLimit);}
+    if(audio){if(![".mp3",".m4a",".aac",".wav",".ogg",".flac"].includes(extname(audio.name||"").toLowerCase()))throw new Error("overlay_audio must be MP3, M4A, AAC, WAV, OGG or FLAC.");o.audioPath=join(dir,randomUUID()+extname(audio.name||".mp3").toLowerCase());await downloadAsset(audio.url,o.audioPath,assetLimit);}
+    const id=randomUUID().slice(0,12);pending.set(id,{userId:interaction.user.id,source,filename:a.name||"video.mp4",options:o});
+    await interaction.editReply({content:"**D.U.M.-E. received your recording.**\nChoose your settings below. Nothing renders until you confirm.\n\nOverlay assets: GIF "+(o.gifPath?"attached":"none")+" · video "+(o.videoPath?"attached":"none")+" · audio "+(o.audioPath?"attached":"none")+"\nOverlay timing: "+o.overlayStart+"s start · "+o.overlayDuration+"s duration.",components:controls(id,o)});
    }
-  }catch(error){
-   logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:"component"},"D.U.M.-E. interaction failed");
-   const message="D.U.M.-E. couldn't complete that step: "+(error instanceof Error?error.message:"Unknown error");
-   if(interaction.isRepliable()){if(interaction.deferred||interaction.replied)await interaction.followUp({content:message,ephemeral:true}).catch(()=>{});else await interaction.reply({content:message,ephemeral:true}).catch(()=>{});}
-  }
+  }catch(error){logger.error({error,command:interaction.isChatInputCommand()?interaction.commandName:"component"},"D.U.M.-E. interaction failed");const msg="D.U.M.-E. couldn't complete that step: "+(error instanceof Error?error.message:"Unknown error");if(interaction.isRepliable()){if(interaction.deferred||interaction.replied)await interaction.followUp({content:msg,ephemeral:true}).catch(()=>{});else await interaction.reply({content:msg,ephemeral:true}).catch(()=>{});}}
  });
  await client.login(botToken);return client;
 }

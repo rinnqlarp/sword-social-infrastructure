@@ -8,7 +8,7 @@ import rateLimit from "@fastify/rate-limit";
 import {randomBytes} from "node:crypto";
 import {mkdir} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
-import {startDiscordIngest} from "./integrations/discord.js";
+import {startDiscordIngest} from "./integrations/discord.js";\nimport {startDumeBot} from "./integrations/dume.js";
 import {config} from "./config.js";
 import {prisma} from "./db.js";
 import {encryptSecret,decryptSecret,randomState,sha256,safeEqual} from "./security/crypto.js";
@@ -47,5 +47,5 @@ app.get("/api/integrations/status",async()=>{
 app.get("/accounts",{preHandler:requireAdmin},async()=>({accounts:await prisma.socialAccount.findMany({select:{id:true,provider:true,providerUserId:true,username:true,displayName:true,tokenExpiresAt:true,scopes:true,createdAt:true,updatedAt:true}})}));
 app.post<{Params:{provider:string}}>("/publish/:provider",{preHandler:requireAdmin},async(req,reply)=>{if(!(req.params.provider in adapters))return reply.code(404).send({error:"Unsupported provider"});return reply.code(501).send({error:"Publishing disabled until provider-specific media workflows and compliance tests are complete"});});
 app.addHook("onClose",async()=>{await prisma.$disconnect();});await mkdir(config.STORAGE_DIR,{recursive:true});
-await startDiscordIngest({prisma,storageDir:config.STORAGE_DIR,botToken:config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});
+await startDiscordIngest({prisma,storageDir:config.STORAGE_DIR,botToken:config.DISCORD_BOT_TOKEN,channelId:config.DISCORD_INGEST_CHANNEL_ID,maxBytes:config.MAX_UPLOAD_BYTES,logger:app.log,composioApiKey:config.COMPOSIO_API_KEY,appBaseUrl:config.APP_BASE_URL});\nawait startDumeBot({botToken:config.DUME_BOT_TOKEN,logger:app.log});
 await app.listen({host:config.HOST,port:config.PORT});

@@ -4,10 +4,10 @@ import {join,basename,extname} from "node:path";
 import {randomUUID} from "node:crypto";
 import {editVideo} from "../services/video-editor.js";
 
-type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number;openAiApiKey?:string};
+type DumeArgs={botToken?:string;logger:any;storageDir:string;maxBytes:number};
 const MB=1024*1024;
 const fmt=(seconds:number)=>{const m=Math.floor(seconds/60),s=Math.round(seconds%60);return m+"m "+String(s).padStart(2,"0")+"s";};
-export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiApiKey}:DumeArgs){
+export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArgs){
  if(!botToken){logger.warn("D.U.M.-E. disabled: DUME_BOT_TOKEN is not configured");return null;}
  const client=new Client({intents:[GatewayIntentBits.Guilds]});
  client.once("ready",async()=>{
@@ -25,10 +25,10 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiAp
   if(!interaction.isChatInputCommand())return;
   try{
    if(interaction.commandName==="dume-status"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** "+(openAiApiKey?"Automatic transcription enabled":"OPENAI_API_KEY missing — subtitles disabled")+"\n**Output:** MP4, 1080 × 1920, 60fps")]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("**Discord:** Online\n**FFmpeg:** Available in the Render container\n**Editing:** Vertical crop, silence trimming and H.264 export\n**Subtitles:** Local faster-whisper model (small, CPU)\n**Output:** MP4, 1080 × 1920, 60fps")]});return;
    }
    if(interaction.commandName==="dume-help"){
-    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. will trim long silent gaps, crop to vertical 9:16, normalise audio and export H.264 at 1080 × 1920 / 60fps. If OPENAI_API_KEY is configured, it will transcribe and burn in bold Dosis subtitles.\n\nFor your first test, upload the original recording here. Download the finished MP4 and send it to S.W.O.R.D.'s existing upload channel.")]});return;
+    await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Video production").setDescription("Upload a video with **/edit**. D.U.M.-E. trims long silent gaps, crops to vertical 9:16, normalises audio and exports H.264 at 1080 × 1920 / 60fps. It generates bold Dosis subtitles locally using an on-device Whisper model; no OpenAI API key or per-minute transcription credits are needed. The first edit downloads the model and may take longer.\n\nFor your first test, upload the original recording here. Download the finished MP4 and send it to S.W.O.R.D.'s existing upload channel.")]});return;
    }
    if(interaction.commandName==="edit"){
     const attachment=interaction.options.getAttachment("video",true);
@@ -44,8 +44,8 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiAp
     const bytes=Buffer.from(await response.arrayBuffer());
     if(bytes.length>limit)throw new Error("The downloaded video exceeds the Discord attachment limit.");
     await writeFile(source,bytes);
-    await interaction.editReply("**D.U.M.-E. has your footage.**\nChecking the audio, removing long pauses and building the vertical export now. This may take a few minutes.");
-    const result=await editVideo(source,storageDir,openAiApiKey);
+    await interaction.editReply("**D.U.M.-E. has your footage.**\nChecking the audio, removing long pauses, loading its local speech model if needed, and building the vertical export now. This may take longer on the first edit.");
+    const result=await editVideo(source,storageDir);
     const maxDiscord=interaction.attachmentSizeLimit??25*MB;
     if(result.bytes>maxDiscord){
      await interaction.editReply({content:"**The edit finished, but the MP4 is too large to attach in this Discord server.**\nFile size: "+(result.bytes/MB).toFixed(1)+" MB. The export is saved on the Render persistent disk; a secure download link will be added to the next delivery step."});
@@ -57,7 +57,7 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes,openAiAp
      "Original duration: "+fmt(result.inputDuration),
      "Edited duration: "+fmt(result.duration),
      "Silence removed: "+fmt(result.removedSeconds),
-     "Subtitles: "+(result.subtitles?"Burned in":"Not added — configure OPENAI_API_KEY"),
+     "Subtitles: "+(result.subtitles?"Burned in using local Whisper":"No speech segments detected"),
      "Format: MP4 · H.264 · 1080 × 1920 · 60fps",
      "Next: download this MP4 and upload it to S.W.O.R.D."
     ].join("\n");

@@ -65,15 +65,16 @@ async function transcribeAndSubtitle(video:string,workDir:string):Promise<boolea
  return true;
 }
 export type EditResult={filePath:string;duration:number;inputDuration:number;removedSeconds:number;subtitles:boolean;bytes:number};
-export async function editVideo(input:string,storageDir:string):Promise<EditResult>{
+export type EditOptions={removeSilence:boolean;subtitles:boolean};
+export async function editVideo(input:string,storageDir:string,options:EditOptions={removeSilence:true,subtitles:true}):Promise<EditResult>{
  const id=randomUUID(),workDir=join(storageDir,"dume",id);await mkdir(workDir,{recursive:true});
  const source=join(workDir,"source.mp4"),output=join(workDir,"edited-"+id+".mp4");
  const inputBytes=await stat(input);if(inputBytes.size>500*1024*1024)throw new Error("Video exceeds the 500 MB D.U.M.-E. limit.");
  const {copyFile}=await import("node:fs/promises");await copyFile(input,source);
  const inputDuration=await durationOf(source);if(inputDuration>1800)throw new Error("For this first version, videos must be 30 minutes or shorter.");
- const segments=await detectSpeechSegments(source,inputDuration);
+ const segments=options.removeSilence?await detectSpeechSegments(source,inputDuration):[{start:0,end:inputDuration}];
  await renderBase(source,output,segments);
- const subtitles=await transcribeAndSubtitle(output,workDir);
+ const subtitles=options.subtitles?await transcribeAndSubtitle(output,workDir):false;
  const duration=await durationOf(output),bytes=(await stat(output)).size;
  return {filePath:output,duration,inputDuration,removedSeconds:Math.max(0,inputDuration-duration),subtitles,bytes};
 }

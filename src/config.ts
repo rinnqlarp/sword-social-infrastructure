@@ -8,7 +8,6 @@ const schema=z.object({
  STORAGE_DIR:z.string().default("./storage"),
  DISCORD_BOT_TOKEN:z.string().optional(), DISCORD_INGEST_CHANNEL_ID:z.string().optional(),
  ULTRON_BOT_TOKEN:z.string().optional(), JARVIS_BOT_TOKEN:z.string().optional(), DUME_BOT_TOKEN:z.string().optional(), EDITH_BOT_TOKEN:z.string().optional(), U_BOT_TOKEN:z.string().optional(),
- DUME_BOT_TOKEN:z.string().optional(),
  MAX_UPLOAD_BYTES:z.coerce.number().int().positive().default(536870912),
  GOOGLE_DRIVE_ENABLED:z.coerce.boolean().default(false), GOOGLE_DRIVE_CLIENT_ID:z.string().optional(),
  GOOGLE_DRIVE_CLIENT_SECRET:z.string().optional(), GOOGLE_DRIVE_REFRESH_TOKEN:z.string().optional(),

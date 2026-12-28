@@ -78,7 +78,7 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
     const a=interaction.options.getAttachment("video",true),ext=extname(a.name||"video.mp4").toLowerCase();
     if(![".mp4",".mov",".m4v",".webm"].includes(ext)){await interaction.reply({content:"Attach MP4, MOV, M4V or WEBM.",ephemeral:true});return;}
     const limit=Math.min(maxBytes,500*MB,interaction.attachmentSizeLimit??25*MB);if(a.size>limit){await interaction.reply({content:"Video exceeds the current Discord upload limit of "+Math.round(limit/MB)+" MB.",ephemeral:true});return;}
-    await interaction.deferReply({ephemeral:true});const dir=join(storageDir,"dume","incoming");await mkdir(dir,{recursive:true});
+    await interaction.deferReply({ephemeral:false});const dir=join(storageDir,"dume","incoming");await mkdir(dir,{recursive:true});
     const source=join(dir,randomUUID()+ext);await downloadAsset(a.url,source,limit);
     const o:EditOptions={removeSilence:true,subtitles:true,overlayStart:interaction.options.getNumber("overlay_start")??0,overlayDuration:interaction.options.getNumber("overlay_duration")??8};
     const gif=interaction.options.getAttachment("gif"),video=interaction.options.getAttachment("overlay_video"),audio=interaction.options.getAttachment("overlay_audio"),assetLimit=Math.min(limit,100*MB);

@@ -39,20 +39,26 @@ async function detectSpeechSegments(input:string,duration:number):Promise<Segmen
 }
 async function runFfmpeg(args:string[],duration:number,progress?:EditProgress){
  return new Promise<void>((resolve,reject)=>{
-  const child=spawn("ffmpeg",[...args,"-progress","pipe:2","-nostats"],{stdio:["ignore","ignore","pipe"]});
+  const output=args[args.length-1];
+  const commandArgs=[...args.slice(0,-1),"-progress","pipe:1","-nostats",output];
+  const child=spawn("ffmpeg",commandArgs,{stdio:["ignore","pipe","pipe"]});
   let stderr="",buffer="",settled=false,lastProgress=0;
   const finish=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timeout);if(error)reject(error);else resolve();};
   const timeout=setTimeout(()=>{child.kill("SIGKILL");finish(new Error("FFmpeg render exceeded the 30-minute safety limit."));},30*60*1000);
-  child.stderr.on("data",chunk=>{
-   const data=chunk.toString();stderr=(stderr+data).slice(-12000);buffer+=data;
-   const lines=buffer.split(/\r?\n/);buffer=lines.pop()??"";
-   for(const line of lines)if(line.startsWith("out_time_ms=")){
-    const micros=Number(line.slice(11));if(Number.isFinite(micros)&&duration>0){
-     const pct=Math.max(35,Math.min(64,35+micros/1000000/duration*29));
-     if(pct-lastProgress>=2){lastProgress=pct;void progress?.("Rendering edit","FFmpeg is encoding the vertical H.264 timeline ("+Math.round(pct)+"%).",pct).catch(()=>{});}
+  child.stdout.on("data",chunk=>{
+   buffer+=chunk.toString();
+   const lines=buffer.split(/\\r?\\n/);buffer=lines.pop()??"";
+   for(const line of lines){
+    if(line.startsWith("out_time_us=")||line.startsWith("out_time_ms=")){
+     const micros=Number(line.slice(line.indexOf("=")+1));
+     if(Number.isFinite(micros)&&duration>0){
+      const pct=Math.max(35,Math.min(64,35+micros/1000000/duration*29));
+      if(pct-lastProgress>=1){lastProgress=pct;void progress?.("Rendering edit","FFmpeg is encoding the vertical H.264 timeline ("+Math.round(pct)+"%).",pct).catch(()=>{});}
+     }
     }
    }
   });
+  child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-12000);});
   child.on("error",error=>finish(error));
   child.on("close",code=>code===0?finish():finish(new Error((stderr||"FFmpeg exited with code "+code).slice(-5000))));
  });

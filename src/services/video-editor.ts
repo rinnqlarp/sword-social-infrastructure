@@ -37,7 +37,27 @@ async function detectSpeechSegments(input:string,duration:number):Promise<Segmen
  if(!speech.length||speech.reduce((n,s)=>n+s.end-s.start,0)<duration*0.25)return [{start:0,end:duration}];
  return speech;
 }
-async function renderBase(input:string,output:string,segments:Segment[]){
+async function runFfmpeg(args:string[],duration:number,progress?:EditProgress){
+ return new Promise<void>((resolve,reject)=>{
+  const child=spawn("ffmpeg",[...args,"-progress","pipe:2","-nostats"],{stdio:["ignore","ignore","pipe"]});
+  let stderr="",buffer="",settled=false,lastProgress=0;
+  const finish=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timeout);if(error)reject(error);else resolve();};
+  const timeout=setTimeout(()=>{child.kill("SIGKILL");finish(new Error("FFmpeg render exceeded the 30-minute safety limit."));},30*60*1000);
+  child.stderr.on("data",chunk=>{
+   const data=chunk.toString();stderr=(stderr+data).slice(-12000);buffer+=data;
+   const lines=buffer.split(/\\r?\\n/);buffer=lines.pop()??"";
+   for(const line of lines)if(line.startsWith("out_time_ms=")){
+    const micros=Number(line.slice(11));if(Number.isFinite(micros)&&duration>0){
+     const pct=Math.max(35,Math.min(64,35+micros/1000000/duration*29));
+     if(pct-lastProgress>=2){lastProgress=pct;void progress?.("Rendering edit","FFmpeg is encoding the vertical H.264 timeline ("+Math.round(pct)+"%).",pct).catch(()=>{});}
+    }
+   }
+  });
+  child.on("error",error=>finish(error));
+  child.on("close",code=>code===0?finish():finish(new Error((stderr||"FFmpeg exited with code "+code).slice(-5000))));
+ });
+}
+async function renderBase(input:string,output:string,segments:Segment[],progress?:EditProgress){
  const args=["-y","-hide_banner","-i",input];
  if(segments.length===1&&segments[0].start===0){
   args.push("-vf","scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=60,setsar=1","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",output);
@@ -53,7 +73,7 @@ async function renderBase(input:string,output:string,segments:Segment[]){
   filters.push("[acat]loudnorm=I=-16:TP=-1.5:LRA=11[a]");
   args.push("-filter_complex",filters.join(";"),"-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",output);
  }
- await run("ffmpeg",args,16*1024*1024);
+ await runFfmpeg(args,segments.reduce((n,x)=>n+x.end-x.start,0),progress);
 }
 async function transcribeAndSubtitle(video:string,workDir:string):Promise<boolean>{
  const ass=join(workDir,"captions.ass");
@@ -88,7 +108,7 @@ export async function editVideo(input:string,storageDir:string,options:EditOptio
  await progress?.("Analysing audio","Detecting long pauses in the recording.",15);
  const segments=options.removeSilence?await detectSpeechSegments(source,inputDuration):[{start:0,end:inputDuration}];
  await progress?.("Rendering edit","Cutting pauses and creating the vertical H.264 timeline.",35);
- await renderBase(source,output,segments);
+ await renderBase(source,output,segments,progress);
  if(options.gifPath||options.videoPath||options.audioPath){await progress?.("Applying overlays","Compositing the supplied GIF, video and audio overlays.",65);await applyOverlays(output,workDir,options);}
  await progress?.("Generating subtitles","Running local Whisper transcription and burning captions.",80);
  const subtitles=options.subtitles?await transcribeAndSubtitle(output,workDir):false;

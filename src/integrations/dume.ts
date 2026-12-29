@@ -55,22 +55,43 @@ export async function startDumeBot({botToken,logger,storageDir,maxBytes}:DumeArg
     if(!job||job.userId!==interaction.user.id){await interaction.reply({content:"This editing session has expired. Run /edit again.",ephemeral:true});return;}
     if(action==="cancel"){pending.delete(id);await interaction.update({content:"Editing cancelled. Your original upload is unchanged.",components:[]});return;}
     if(action==="confirm"){
-     pending.delete(id);await interaction.update({content:"**D.U.M.-E. job accepted.** Preparing your editing status screen…",components:[]});
-     const started=Date.now();let lastPercent=0;let currentStage="Preparing media";
+     pending.delete(id);
+     await interaction.update({content:"**D.U.M.-E. job accepted.** I’m starting a channel-based render job. Progress and the finished MP4 will be posted here.",components:[]});
+     if(!interaction.channel||!("send" in interaction.channel))throw new Error("Run /edit in a text channel so D.U.M.-E. can post the finished MP4.");
+     const channel=interaction.channel;
+     const started=Date.now();let lastPercent=0;
      const etaFor=(pct:number)=>pct>0?Math.max(0,Math.round((Date.now()-started)/1000*(100-pct)/pct)):null;
-     const update=async(stage:string,detail:string,pct:number)=>{currentStage=stage;lastPercent=Math.max(lastPercent,pct);await interaction.editReply({embeds:[statusEmbed(stage,detail,lastPercent,(Date.now()-started)/1000,etaFor(lastPercent))]}).catch(()=>{});};
-     await update("Preparing source","Checking video streams and edit settings.",5);
+     const makeEmbed=(stage:string,detail:string,percent:number)=>{
+      const blocks=Math.max(0,Math.min(20,Math.round(percent/5)));
+      const bar="█".repeat(blocks)+"░".repeat(20-blocks);
+      return new EmbedBuilder().setColor(0x7c3aed).setTitle("D.U.M.-E. | EDITING IN PROGRESS")
+       .setDescription("**"+stage+"**\n"+detail+"\n\n`"+bar+"` **"+Math.round(percent)+"%**")
+       .addFields({name:"Elapsed",value:fmt((Date.now()-started)/1000),inline:true},{name:"Estimated remaining",value:etaFor(percent)===null?"Calculating…":fmt(etaFor(percent)!),inline:true})
+       .setFooter({text:"D.U.M.-E. • This status is posted in the channel and survives interaction timeouts"});
+     };
+     const statusMessage=await channel.send({embeds:[makeEmbed("Preparing source","Checking video streams and edit settings.",2)]});
+     const update=async(stage:string,detail:string,pct:number)=>{
+      lastPercent=Math.max(lastPercent,pct);
+      await statusMessage.edit({embeds:[makeEmbed(stage,detail,lastPercent)]});
+     };
      try{
-      const result=await editVideo(job.source,storageDir,job.options,async(stage,detail,pct)=>update(stage,detail,pct));
+      const result=await editVideo(job.source,storageDir,job.options,update);
       const maxDiscord=interaction.attachmentSizeLimit??25*MB;
-      if(result.bytes>maxDiscord){await interaction.editReply({content:"**D.U.M.-E. finished processing, but Discord's file limit prevents attaching the MP4.** File size: "+(result.bytes/MB).toFixed(1)+" MB. The export is saved on Render storage; secure download delivery still needs implementing.",embeds:[],components:[]});return;}
+      if(result.bytes>maxDiscord){
+       await statusMessage.edit({content:"**D.U.M.-E. finished processing, but Discord's attachment limit is smaller than the MP4.** File size: "+(result.bytes/MB).toFixed(1)+" MB. The export remains saved on Render storage; this deployment cannot attach files above the channel limit.",embeds:[],components:[]});
+       return;
+      }
       const file=new AttachmentBuilder(result.filePath,{name:"DUME-edited-"+basename(job.filename).replace(/\.[^.]+$/,"")+".mp4"});
       const total=(Date.now()-started)/1000;
-      await interaction.editReply({content:"**D.U.M.-E. | EDIT COMPLETE**\nYour video has been processed successfully.\n\n**Production report**\nOriginal duration: "+fmt(result.inputDuration)+"\nFinal duration: "+fmt(result.duration)+"\nSilence removed: "+fmt(result.removedSeconds)+"\nSubtitles: "+(result.subtitles?"Burned in":"Off / no speech detected")+"\nGIF overlay: "+(job.options.gifPath?"Applied":"None")+"\nVideo overlay: "+(job.options.videoPath?"Applied":"None")+"\nAudio overlay: "+(job.options.audioPath?"Mixed":"None")+"\nProcessing time: "+fmt(total)+"\nExport: MP4 · H.264 · 1080 × 1920 · 60fps",embeds:[],components:[],files:[file]});
-      logger.info({userId:job.userId,input:job.filename,bytes:result.bytes,duration:result.duration},"D.U.M.-E. edit completed");return;
-     }catch(error){await interaction.editReply({content:"**D.U.M.-E. | EDIT FAILED**\n"+(error instanceof Error?error.message:"Unknown error")+"\nYour original upload is preserved. You can adjust settings and run /edit again.",embeds:[],components:[]}).catch(()=>{});throw error;}
-    }
-   }
+      await statusMessage.edit({content:"**D.U.M.-E. | EDIT COMPLETE**\nYour video has been processed and exported. Download the MP4 attached below.\n\n**Production report**\nOriginal duration: "+fmt(result.inputDuration)+"\nFinal duration: "+fmt(result.duration)+"\nSilence removed: "+fmt(result.removedSeconds)+"\nSubtitles: "+(result.subtitles?"Burned in":"Off / no speech detected")+"\nGIF overlay: "+(job.options.gifPath?"Applied":"None")+"\nVideo overlay: "+(job.options.videoPath?"Applied":"None")+"\nAudio overlay: "+(job.options.audioPath?"Mixed":"None")+"\nProcessing time: "+fmt(total)+"\nExport: MP4 · H.264 · 1080 × 1920 · 60fps",embeds:[],components:[],files:[file]});
+      logger.info({userId:job.userId,input:job.filename,bytes:result.bytes,duration:result.duration},"D.U.M.-E. edit completed");
+     }catch(error){
+      const detail=error instanceof Error?error.message:"Unknown error";
+      await statusMessage.edit({content:"**D.U.M.-E. | EDIT FAILED**\n"+detail+"\n\nYour original upload is preserved. Please share this error with the developer; the job has not been marked complete.",embeds:[],components:[]}).catch(()=>{});
+      logger.error({error,userId:job.userId,input:job.filename},"D.U.M.-E. render job failed");
+     }
+     return;
+    }   }
    if(!interaction.isChatInputCommand())return;
    if(interaction.commandName==="dume-status"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x39d98a).setTitle("D.U.M.-E. systems check").setDescription("Discord online · FFmpeg available · Local faster-whisper · H.264 vertical export · interactive edit wizard") ]});return;}
    if(interaction.commandName==="dume-help"){await interaction.reply({ephemeral:true,embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("D.U.M.-E. | Editing studio").setDescription("Use /edit with a recording. Add optional GIF, video and audio attachments and timing, choose silence removal and subtitles, then confirm. D.U.M.-E. displays a live production status screen and returns the finished MP4 in Discord.") ]});return;}

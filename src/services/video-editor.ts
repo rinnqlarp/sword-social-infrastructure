@@ -37,6 +37,10 @@ async function detectSpeechSegments(input:string,duration:number):Promise<Segmen
  if(!speech.length||speech.reduce((n,s)=>n+s.end-s.start,0)<duration*0.25)return [{start:0,end:duration}];
  return speech;
 }
+async function hasAudioStream(file:string):Promise<boolean>{
+ const r=await run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","stream=codec_type","-of","csv=p=0",file]);
+ return r.stdout.trim().length>0;
+}
 async function runFfmpeg(args:string[],duration:number,progress?:EditProgress){
  return new Promise<void>((resolve,reject)=>{
   const output=args[args.length-1];
@@ -47,7 +51,7 @@ async function runFfmpeg(args:string[],duration:number,progress?:EditProgress){
   const timeout=setTimeout(()=>{child.kill("SIGKILL");finish(new Error("FFmpeg render exceeded the 30-minute safety limit."));},30*60*1000);
   child.stdout.on("data",chunk=>{
    buffer+=chunk.toString();
-   const lines=buffer.split(/\\r?\\n/);buffer=lines.pop()??"";
+   const lines=buffer.split(/\r?\n/);buffer=lines.pop()??"";
    for(const line of lines){
     if(line.startsWith("out_time_us=")||line.startsWith("out_time_ms=")){
      const micros=Number(line.slice(line.indexOf("=")+1));
@@ -64,22 +68,31 @@ async function runFfmpeg(args:string[],duration:number,progress?:EditProgress){
  });
 }
 async function renderBase(input:string,output:string,segments:Segment[],progress?:EditProgress){
- const args=["-y","-hide_banner","-i",input];
- if(segments.length===1&&segments[0].start===0){
-  args.push("-vf","scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=60,setsar=1","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",output);
- }else{
-  const filters:string[]=[];const labels:string[]=[];
-  segments.forEach((s,i)=>{
-   filters.push("[0:v]trim=start="+s.start.toFixed(3)+":end="+s.end.toFixed(3)+",setpts=PTS-STARTPTS[v"+i+"]");
-   filters.push("[0:a]atrim=start="+s.start.toFixed(3)+":end="+s.end.toFixed(3)+",asetpts=PTS-STARTPTS[a"+i+"]");
-   labels.push("[v"+i+"][a"+i+"]");
-  });
-  filters.push(labels.join("")+"concat=n="+segments.length+":v=1:a=1[vcat][acat]");
-  filters.push("[vcat]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=60,setsar=1[v]");
-  filters.push("[acat]loudnorm=I=-16:TP=-1.5:LRA=11[a]");
-  args.push("-filter_complex",filters.join(";"),"-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",output);
+ const hasAudio=await hasAudioStream(input),n=segments.length,filters:string[]=[],vLabels:string[]=[],aLabels:string[]=[];
+ if(n>1){
+  filters.push("[0:v]split="+n+segments.map((_,i)=>"[vsrc"+i+"]").join(""));
+  if(hasAudio)filters.push("[0:a]asplit="+n+segments.map((_,i)=>"[asrc"+i+"]").join(""));
  }
- await runFfmpeg(args,segments.reduce((n,x)=>n+x.end-x.start,0),progress);
+ segments.forEach((s,i)=>{
+  const vsrc=n>1?"[vsrc"+i+"]":"[0:v]";
+  filters.push(vsrc+"trim=start="+s.start.toFixed(3)+":end="+s.end.toFixed(3)+",setpts=PTS-STARTPTS[v"+i+"]");
+  vLabels.push("[v"+i+"]");
+  if(hasAudio){
+   const asrc=n>1?"[asrc"+i+"]":"[0:a]";
+   filters.push(asrc+"atrim=start="+s.start.toFixed(3)+":end="+s.end.toFixed(3)+",asetpts=PTS-STARTPTS[a"+i+"]");
+   aLabels.push("[a"+i+"]");
+  }
+ });
+ if(hasAudio)filters.push(vLabels.join("")+aLabels.join("")+"concat=n="+n+":v=1:a=1[vcat][acat]");
+ else filters.push(vLabels.join("")+"concat=n="+n+":v=1:a=0[vcat]");
+ filters.push("[vcat]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=60,setsar=1[v]");
+ if(hasAudio)filters.push("[acat]loudnorm=I=-16:TP=-1.5:LRA=11[a]");
+ const args=["-y","-hide_banner","-i",input,"-filter_complex",filters.join(";"),"-map","[v]"];
+ if(hasAudio)args.push("-map","[a]");
+ args.push("-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p");
+ if(hasAudio)args.push("-c:a","aac","-b:a","128k");
+ args.push("-movflags","+faststart",output);
+ await runFfmpeg(args,segments.reduce((sum,x)=>sum+x.end-x.start,0),progress);
 }
 async function transcribeAndSubtitle(video:string,workDir:string):Promise<boolean>{
  const ass=join(workDir,"captions.ass");

@@ -83,7 +83,7 @@ async function renderBase(input:string,output:string,segments:Segment[],progress
    aLabels.push("[a"+i+"]");
   }
  });
- if(hasAudio)filters.push(vLabels.join("")+aLabels.join("")+"concat=n="+n+":v=1:a=1[vcat][acat]");
+ if(hasAudio){const inputs=segments.map((_,i)=>"[v"+i+"][a"+i+"]").join("");filters.push(inputs+"concat=n="+n+":v=1:a=1[vcat][acat]");}
  else filters.push(vLabels.join("")+"concat=n="+n+":v=1:a=0[vcat]");
  filters.push("[vcat]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=60,setsar=1[v]");
  if(hasAudio)filters.push("[acat]loudnorm=I=-16:TP=-1.5:LRA=11[a]");

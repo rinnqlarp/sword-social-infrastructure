@@ -45,7 +45,7 @@ async function runFfmpeg(args:string[],duration:number,progress?:EditProgress){
   const timeout=setTimeout(()=>{child.kill("SIGKILL");finish(new Error("FFmpeg render exceeded the 30-minute safety limit."));},30*60*1000);
   child.stderr.on("data",chunk=>{
    const data=chunk.toString();stderr=(stderr+data).slice(-12000);buffer+=data;
-   const lines=buffer.split(/\\r?\\n/);buffer=lines.pop()??"";
+   const lines=buffer.split(/\r?\n/);buffer=lines.pop()??"";
    for(const line of lines)if(line.startsWith("out_time_ms=")){
     const micros=Number(line.slice(11));if(Number.isFinite(micros)&&duration>0){
      const pct=Math.max(35,Math.min(64,35+micros/1000000/duration*29));

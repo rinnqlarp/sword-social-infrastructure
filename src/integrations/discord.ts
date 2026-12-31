@@ -1,5 +1,5 @@
 import {Client,GatewayIntentBits,Partials,REST,Routes,SlashCommandBuilder,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle} from "discord.js";
-import {createWriteStream} from "node:fs";
+import {createWriteStream,createReadStream} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {mkdir,rename,unlink} from "node:fs/promises";
@@ -29,17 +29,20 @@ async function getSocialHealth(apiKey:string,userId:string):Promise<SocialHealth
  });
 }
 
-async function stageComposioVideo(apiKey:string,toolkit:string,toolSlug:string,filename:string,mime:string,bytes:Buffer){
+async function stageComposioVideo(apiKey:string,toolkit:string,toolSlug:string,filename:string,mime:string,filePath:string){
  const base="https://backend.composio.dev/api/v3.1";
  const headers={"x-api-key":apiKey,"Content-Type":"application/json"};
- const response=await fetch(base+"/files/upload/request",{method:"POST",headers,body:JSON.stringify({toolkit_slug:toolkit,tool_slug:toolSlug,filename,mimetype:mime,md5:createHash("md5").update(bytes).digest("hex")}),signal:AbortSignal.timeout(20000)});
+ const hash=createHash("md5");
+ for await (const chunk of createReadStream(filePath)) hash.update(chunk as Buffer);
+ const response=await fetch(base+"/files/upload/request",{method:"POST",headers,body:JSON.stringify({toolkit_slug:toolkit,tool_slug:toolSlug,filename,mimetype:mime,md5:hash.digest("hex")}),signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw new Error("Composio media staging failed ("+response.status+"): "+(await response.text()).slice(0,400));
  const staged=await response.json() as any;
  const putUrl=staged.new_presigned_url??staged.newPresignedUrl;
  const s3key=staged.key;
  if(!putUrl||!s3key)throw new Error("Composio did not return a usable media upload reference.");
- const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:new Uint8Array(bytes),signal:AbortSignal.timeout(120000)});
- if(!uploaded.ok)throw new Error("Composio media storage upload failed ("+uploaded.status+").");
+ const body=Readable.toWeb(createReadStream(filePath)) as ReadableStream<Uint8Array>;
+ const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body,duplex:"half",signal:AbortSignal.timeout(180000)} as RequestInit);
+ if(!uploaded.ok)throw new Error("Composio media storage upload failed ("+uploaded.status+"): "+(await uploaded.text()).slice(0,400));
  return {name:filename,mimetype:mime,s3key};
 }
 async function executeComposio(apiKey:string,toolSlug:string,userId:string,toolArgs:any){
@@ -228,14 +231,14 @@ export async function startDiscordIngest(args:IngestArgs){
      if(job.status==="processing"){await interaction.reply({content:"This video is already processing on a platform. Wait for its result before starting another upload.",ephemeral:true});return;}
      await interaction.deferReply({ephemeral:true});
      const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
-     const bytes=await readFile(join(args.storageDir,job.storedFileName));
+     const filePath=join(args.storageDir,job.storedFileName);
      const mime=job.mimeType&&job.mimeType.startsWith("video/")?job.mimeType:"video/mp4";
      const caption=String(job.caption??"").slice(0,2200);
      if(provider==="meta"){
       const profile=await executeComposio(args.composioApiKey,"INSTAGRAM_GET_USER_INFO",userId,{ig_user_id:"me",fields:"id,username,account_type"});
       const igUserId=profile.id??profile.data?.id;
       if(!igUserId)throw new Error("Instagram did not return a Business/Creator account ID. Confirm the connected Instagram account is a Business or Creator profile.");
-      const videoFile=await stageComposioVideo(args.composioApiKey,"instagram","INSTAGRAM_POST_IG_USER_MEDIA",job.originalFileName,mime,bytes);
+      const videoFile=await stageComposioVideo(args.composioApiKey,"instagram","INSTAGRAM_POST_IG_USER_MEDIA",job.originalFileName,mime,filePath);
       const container=await executeComposio(args.composioApiKey,"INSTAGRAM_POST_IG_USER_MEDIA",userId,{ig_user_id:String(igUserId),video_file:videoFile,media_type:"REELS",caption,share_to_feed:true});
       const creationId=container.id??container.data?.id;
       if(!creationId)throw new Error("Instagram did not return a Reel container ID: "+JSON.stringify(container).slice(0,700));

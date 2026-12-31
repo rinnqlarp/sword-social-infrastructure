@@ -1,6 +1,6 @@
 import {Client,GatewayIntentBits,Partials,REST,Routes,SlashCommandBuilder,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle} from "discord.js";
 import {createWriteStream,createReadStream} from "node:fs";
-import {readFile} from "node:fs/promises";
+import {readFile,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {mkdir,rename,unlink} from "node:fs/promises";
 import {join,basename,extname} from "node:path";
@@ -40,8 +40,9 @@ async function stageComposioVideo(apiKey:string,toolkit:string,toolSlug:string,f
  const putUrl=staged.new_presigned_url??staged.newPresignedUrl;
  const s3key=staged.key;
  if(!putUrl||!s3key)throw new Error("Composio did not return a usable media upload reference.");
+ const fileInfo=await stat(filePath);
  const body=Readable.toWeb(createReadStream(filePath)) as ReadableStream<Uint8Array>;
- const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body,duplex:"half",signal:AbortSignal.timeout(180000)} as RequestInit);
+ const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime,"Content-Length":String(fileInfo.size)},body,duplex:"half",signal:AbortSignal.timeout(180000)} as RequestInit);
  if(!uploaded.ok)throw new Error("Composio media storage upload failed ("+uploaded.status+"): "+(await uploaded.text()).slice(0,400));
  return {name:filename,mimetype:mime,s3key};
 }

@@ -293,9 +293,9 @@ export async function startDiscordIngest(args:IngestArgs){
    }
    if(interaction.isModalSubmit()&&interaction.customId.startsWith("sword:time:")){
     const jobId=interaction.customId.split(":")[2];const raw=interaction.fields.getTextInputValue("when").trim();
-    if(!/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$/.test(raw)){await interaction.reply({content:"Use YYYY-MM-DD HH:mm in UTC, for example 2026-12-22 18:30.",ephemeral:true});return;}
+    if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(raw)){await interaction.reply({content:"Use YYYY-MM-DD HH:mm in UTC, for example 2026-12-31 17:00.",ephemeral:true});return;}
     const date=new Date(raw.replace(" ","T")+":00Z");if(Number.isNaN(date.getTime())||date.getTime()<=Date.now()){await interaction.reply({content:"Please enter a valid future UTC date and time.",ephemeral:true});return;}
-    await args.prisma.publishingJob.update({where:{id:jobId},data:{scheduledAt:date}});await interaction.reply({content:"Schedule saved for "+date.toISOString()+". Automatic posting is not active until platform publishing is connected.",ephemeral:true});return;
+    await args.prisma.publishingJob.update({where:{id:jobId},data:{scheduledAt:date}});await interaction.reply({content:"Schedule saved for "+date.toISOString()+". **This is saved only; automatic publishing is not enabled yet.**",ephemeral:true});return;
    }
    if(!interaction.isChatInputCommand())return;
    if(interaction.commandName==="social-status"){

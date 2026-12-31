@@ -254,13 +254,12 @@ export async function startDiscordIngest(args:IngestArgs){
      }
      const creator=await executeComposio(args.composioApiKey,"TIKTOK_QUERY_CREATOR_INFO",userId,{});
      const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??creator.data?.data?.privacy_level_options??[];
-     if(!Array.isArray(privacy)||!privacy.includes("PUBLIC_TO_EVERYONE"))throw new Error("TikTok does not currently allow public posting for this connected app/account. Available privacy settings: "+(Array.isArray(privacy)?privacy.join(", "):"not returned")+". No upload was sent.");
-     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEOS",job.originalFileName,mime,filePath);
-     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEOS",userId,{files_to_upload:[file],caption,publish:true,privacy_level:"PUBLIC_TO_EVERYONE"});
-     const uploadResult=result.results?.[0]??result.data?.results?.[0]??result.data?.data?.results?.[0];
-     if(uploadResult?.error)throw new Error("TikTok upload failed: "+String(uploadResult.error).slice(0,700));
-     const publishId=uploadResult?.publish_id??result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
-     if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
+     if(!Array.isArray(privacy)||!privacy.includes("SELF_ONLY"))throw new Error("TikTok did not return SELF_ONLY as an available privacy option. Available settings: "+(Array.isArray(privacy)?privacy.join(", "):"not returned")+". No upload was sent.");
+     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEO",job.originalFileName,mime,filePath);
+     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEO",userId,{file_to_upload:file,caption,publish:true,privacy_level:"SELF_ONLY"});
+     if(result.error&&result.error.code&&result.error.code!=="ok")throw new Error("TikTok upload failed: "+JSON.stringify(result.error).slice(0,700));
+     const publishId=result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
+     if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,900));
      await args.prisma.auditEvent.create({data:{action:"tiktok.video.submit",provider:"TIKTOK",outcome:"submitted",detail:JSON.stringify({jobId,publishId,privacyLevel:"PUBLIC_TO_EVERYONE",userId})}});
      const pollDelays=[5000,10000,20000];
      let finalStatus:any=null;
@@ -278,10 +277,10 @@ export async function startDiscordIngest(args:IngestArgs){
       const allDone=selected.every((p:string)=>completedPlatforms.includes(p));
       await args.prisma.publishingJob.update({where:{id:jobId},data:{status:allDone?"published":"partial",error:null}});
       await args.prisma.auditEvent.create({data:{action:"tiktok.video.complete",provider:"TIKTOK",outcome:"success",detail:JSON.stringify({jobId,publishId,userId})}});
-      await (interaction as any).editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Public**\\nPublish ID: "+publishId});return;
+      await (interaction as any).editReply({content:"**TikTok video published successfully.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId});return;
      }
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"processing",error:null}});
-     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Public**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
+     await (interaction as any).editReply({content:"**TikTok accepted the private video, but processing is still underway.**\\nPrivacy: **Only you (SELF_ONLY)**\\nPublish ID: "+publishId+"\\nS.W.O.R.D. has not retried the upload, to prevent duplicates."});return;
 
     }
     if(action==="approve"){await args.prisma.publishingJob.update({where:{id:jobId},data:{approved:true}});await interaction.reply({content:"Approved and saved. Choose **Publish Instagram Reel** or **Publish TikTok** when you are ready to publish.",ephemeral:true});return;}

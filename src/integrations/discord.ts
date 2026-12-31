@@ -109,7 +109,7 @@ export async function startDiscordIngest(args:IngestArgs){
     const controls=[
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:generate:"+job.id).setLabel("Generate caption?").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:edit:"+job.id).setLabel("Edit caption").setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId("sword:schedule:"+job.id).setLabel("Schedule").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId("sword:platforms:"+job.id).setPlaceholder("Choose Instagram, TikTok or YouTube").setMinValues(1).setMaxValues(3).addOptions({label:"Instagram",value:"meta"},{label:"TikTok",value:"tiktok"},{label:"YouTube",value:"youtube"})),
-     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:publish-youtube:"+job.id).setLabel("Upload YouTube (Private)").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Secondary)),
+     new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:approve:"+job.id).setLabel("Approve").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("sword:publish-youtube:"+job.id).setLabel("Publish YouTube Short (Public)").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:analytics:"+job.id).setLabel("View analytics").setStyle(ButtonStyle.Secondary)),
      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("sword:publish-instagram:"+job.id).setLabel("Publish Instagram Reel").setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId("sword:publish-tiktok:"+job.id).setLabel("Publish TikTok").setStyle(ButtonStyle.Primary))
     ];
     await message.reply({content:"S.W.O.R.D. received **"+original+"** and added it to your publishing queue. Would you like me to generate a caption?",components:controls});
@@ -187,7 +187,12 @@ export async function startDiscordIngest(args:IngestArgs){
     }
     if(action==="publish-youtube"){
      if(!args.composioApiKey){await interaction.reply({content:"YouTube publishing is not configured on S.W.O.R.D. (missing Composio project key).",ephemeral:true});return;}
-     if(!job.ownerDiscordUserId||!job.ownerGuildId){await interaction.reply({content:"This video has no Discord owner identity, so I can't safely select the right YouTube account.",ephemeral:true});return;}
+     if(!job.ownerDiscordUserId||!job.ownerGuildId||!interaction.inGuild()||interaction.user.id!==job.ownerDiscordUserId||interaction.guildId!==job.ownerGuildId){await interaction.reply({content:"Only the Discord user who uploaded this video can publish it through their connected YouTube account.",ephemeral:true});return;}
+     if(!job.approved){await interaction.reply({content:"This video has not been approved yet. Press Approve first; no content has been published.",ephemeral:true});return;}
+     const selected=JSON.parse(job.targetPlatforms||"[]") as string[];
+     if(!selected.includes("youtube")){await interaction.reply({content:"Select YouTube in the platform selector before publishing.",ephemeral:true});return;}
+     const prior=await args.prisma.auditEvent.findFirst({where:{action:"youtube.upload",detail:{contains:jobId}}});
+     if(prior){await interaction.reply({content:"S.W.O.R.D. has already recorded a YouTube upload for this video. I won't send a duplicate.",ephemeral:true});return;}
      await interaction.deferReply({ephemeral:true});
      const userId="sword:"+job.ownerGuildId+":"+job.ownerDiscordUserId;
      const filePath=join(args.storageDir,job.storedFileName);
@@ -204,15 +209,15 @@ export async function startDiscordIngest(args:IngestArgs){
      const uploaded=await fetch(putUrl,{method:"PUT",headers:{"Content-Type":mime},body:bytes,signal:AbortSignal.timeout(120000)});
      if(!uploaded.ok)throw new Error("Composio storage upload failed ("+uploaded.status+").");
      const title=job.originalFileName.replace(/\\.[^.]+$/,"").slice(0,100)||"S.W.O.R.D. private test upload";
-     const executed=await fetch(base+"/tools/execute/YOUTUBE_MULTIPART_UPLOAD_VIDEO",{method:"POST",headers,body:JSON.stringify({user_id:userId,version:"latest",arguments:{title,description:"Private test upload via S.W.O.R.D. Discord workflow.",categoryId:"22",privacyStatus:"private",tags:["S.W.O.R.D.","test upload"],videoFile:{name:job.originalFileName,mimetype:mime,s3key}}}),signal:AbortSignal.timeout(180000)});
+     const executed=await fetch(base+"/tools/execute/YOUTUBE_MULTIPART_UPLOAD_VIDEO",{method:"POST",headers,body:JSON.stringify({user_id:userId,version:"latest",arguments:{title,description:String(job.caption??""),categoryId:"22",privacyStatus:"public",tags:["S.W.O.R.D.","Shorts"],videoFile:{name:job.originalFileName,mimetype:mime,s3key}}}),signal:AbortSignal.timeout(180000)});
      const result=await executed.json() as any;
      if(!executed.ok)throw new Error("YouTube upload failed ("+executed.status+"): "+JSON.stringify(result).slice(0,900));
      const data=result.data??result;
      const videoId=data.id??data.videoId??data.video?.id??data.data?.id;
      if(!videoId)throw new Error("Composio returned a response but no YouTube video ID: "+JSON.stringify(result).slice(0,900));
      await args.prisma.publishingJob.update({where:{id:jobId},data:{status:"published",targetPlatforms:JSON.stringify(["youtube"]),error:null,approved:true}});
-     await args.prisma.auditEvent.create({data:{action:"youtube.upload",provider:"YOUTUBE",outcome:"success",detail:JSON.stringify({jobId,videoId,privacyStatus:"private",userId})}});
-     await interaction.editReply({content:"**YouTube upload complete.**\nPrivacy requested: **Private**\n[Open video](https://youtu.be/"+videoId+")\n[Check privacy in YouTube Studio](https://studio.youtube.com/video/"+videoId+"/edit)"});return;
+     await args.prisma.auditEvent.create({data:{action:"youtube.upload",provider:"YOUTUBE",outcome:"success",detail:JSON.stringify({jobId,videoId,privacyStatus:"public",userId})}});
+     await interaction.editReply({content:"**YouTube Short uploaded publicly.**\nPrivacy requested: **Public**\n[Open video](https://youtu.be/"+videoId+")\n[Check privacy in YouTube Studio](https://studio.youtube.com/video/"+videoId+"/edit)"});return;
     }
 
     if(action==="publish-instagram"||action==="publish-tiktok"){

@@ -249,11 +249,16 @@ export async function startDiscordIngest(args:IngestArgs){
       await interaction.editReply({content:"**Instagram Reel published successfully.**\nMedia ID: "+mediaId+"\n[Open Instagram](https://www.instagram.com/)"});return;
      }
      const creator=await executeComposio(args.composioApiKey,"TIKTOK_QUERY_CREATOR_INFO",userId,{});
-     const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??creator.data?.data?.privacy_level_options??[];
-     if(!Array.isArray(privacy)||!privacy.includes("PUBLIC_TO_EVERYONE"))throw new Error("TikTok does not currently allow public posting for this connected app/account. Available privacy settings: "+(Array.isArray(privacy)?privacy.join(", "):"not returned")+". No upload was sent.");
-     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEOS",job.originalFileName,mime,bytes);
-     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEOS",userId,{files_to_upload:[file],caption,publish:true,privacy_level:"PUBLIC_TO_EVERYONE"});
+     const privacy=creator.privacy_level_options??creator.data?.privacy_level_options??creator.data?.data?.privacy_level_options??creator.data?.data?.data?.privacy_level_options??[];
+     if(!Array.isArray(privacy)||privacy.length===0)throw new Error("TikTok did not return the creator's allowed privacy settings. Refresh the TikTok connection and try again. No upload was sent.");
+     if(!privacy.includes("PUBLIC_TO_EVERYONE")){
+      const detail=privacy.includes("SELF_ONLY")?"TikTok is restricting this app to private-only posts. The S.W.O.R.D. TikTok app must pass TikTok's Content Posting API audit before public Direct Posts are allowed.":"TikTok returned these allowed privacy settings: "+privacy.join(", ")+".";
+      throw new Error(detail+" No upload was sent. This is an app permission/audit restriction, not a video-file problem.");
+     }
+     const file=await stageComposioVideo(args.composioApiKey,"tiktok","TIKTOK_UPLOAD_VIDEO",job.originalFileName,mime,bytes);
+     const result=await executeComposio(args.composioApiKey,"TIKTOK_UPLOAD_VIDEO",userId,{file_to_upload:file,caption,publish:true,privacy_level:"PUBLIC_TO_EVERYONE"});
      const uploadResult=result.results?.[0]??result.data?.results?.[0]??result.data?.data?.results?.[0];
+     if(uploadResult?.tiktok_error?.code)throw new Error("TikTok rejected the post ("+uploadResult.tiktok_error.code+"): "+uploadResult.tiktok_error.message);
      if(uploadResult?.error)throw new Error("TikTok upload failed: "+String(uploadResult.error).slice(0,700));
      const publishId=uploadResult?.publish_id??result.publish_id??result.data?.publish_id??result.data?.data?.publish_id;
      if(!publishId)throw new Error("TikTok did not return a publish ID: "+JSON.stringify(result).slice(0,700));
